@@ -43,8 +43,12 @@ jobs:
             -e APP_URL="$E2E_URL" -e ADMIN_EMAIL=test@example.org -e ADMIN_PASSWORD=softmeet-test-login \
             -e LIVEKIT_API_KEY=ci -e LIVEKIT_API_SECRET="$(openssl rand -hex 32)" \
             -e LIVEKIT_URL=ws://127.0.0.1:7880 -e LIVEKIT_RTC_IP=127.0.0.1 "$IMAGE"
-          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS "$E2E_URL/healthz"
-          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:7880/
+          for endpoint in "$E2E_URL/healthz" http://127.0.0.1:7880/; do
+            curl --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 -fsS "$endpoint" || {
+              docker logs --tail 80 softmeet-ci
+              exit 1
+            }
+          done
           npm run test:e2e
       - name: Save image and checksum
         if: github.event_name != 'pull_request'
