@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 226" fill="none">
+  <defs>
+    <linearGradient id="glass" x2="1" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#79ceff"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".8" y2="1">
+      <stop stop-color="#44d4ff"/><stop offset=".55" stop-color="#2684ff"/><stop offset="1" stop-color="#164de0"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#2587fa"/><stop offset=".48" stop-color="#1148cf"/>
+      <stop offset=".53" stop-color="#0836b4"/><stop offset="1" stop-color="#327bff"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#175fea" stop-opacity=".55"/><stop offset="1" stop-color="#175fea" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="56" height="32" patternUnits="userSpaceOnUse">
+      <path d="M0 16 28 0 56 16 28 32Z" stroke="#fff" opacity=".52"/>
+      <circle cx="28" r="2" fill="#fff"/>
+    </pattern>
+    <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".42" stop-color="white"/></linearGradient>
+    <mask id="mask"><path fill="url(#fade)" d="M0 0h550v226H0z"/></mask>
+    <g id="traces" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-50 0 -162 -64h-75l-112 -64M-48 21 -145 -34h-78l-87 50M-60 34 -141 -12h-50l-76 44M-30 52 -109 7h-60l-77 44v28l-87 50M-10 48 -87 92h-99l-61 35" stroke="#579bfa" stroke-width="1.5"/>
+      <path d="M-42 7 -149 -54h-67l-100 -57M-35 42 -118 -5h-55l-84 48M-32 57 -102 97h-66" stroke="white" stroke-width="2"/>
+      <g fill="#2382ff" stroke="white" stroke-width="2">
+        <circle cx="-237" cy="-64" r="5"/><circle cx="-191" cy="-12" r="4"/>
+        <circle cx="-246" cy="79" r="5"/><circle cx="-87" cy="92" r="4"/>
+        <circle cx="-145" cy="-34" r="4"/><circle cx="-169" cy="7" r="5"/>
+      </g>
+    </g>
+    <rect id="plate" x="-76" y="-76" width="152" height="152" rx="21" transform="matrix(.78 .45 -.78 .45 0 0)"/>
+  </defs>
+  <g mask="url(#mask)">
+    <path d="M0 0h550v226H0z" fill="url(#grid)"/>
+    <g transform="translate(316 111)">
+      <use href="#traces"/><use href="#traces" transform="scale(-1 1)"/>
+      <ellipse cy="41" rx="157" ry="76" fill="url(#shadow)"/>
+      <use href="#plate" y="33" fill="#3c93ff" opacity=".55"/>
+      <use href="#plate" y="27" fill="url(#glass)" stroke="white" stroke-width="2"/>
+      <use href="#plate" y="12" fill="#42aeff" stroke="#c7ffff" stroke-width="3"/>
+      <use href="#plate" y="6" fill="url(#edge)"/>
+      <use href="#plate" fill="url(#edge)"/>
+      <use href="#plate" y="-6" fill="url(#edge)"/>
+      <use href="#plate" y="-12" fill="url(#face)" stroke="#d3faff" stroke-width="2"/>
+      <g transform="translate(0 -12) matrix(.94 .54 -.94 .54 0 0)" fill="white">
+        <rect x="-40" y="-26" width="55" height="52" rx="10"/>
+        <path d="M21 -11 37 -23Q43 -27 43 -20V20Q43 27 37 23L21 11Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

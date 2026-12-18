@@ -1,0 +1,10 @@
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: --bind 0.0.0.0 --node-ip ${LIVEKIT_RTC_IP:-127.0.0.1} --udp-port 7882
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?missing key}: ${LIVEKIT_API_SECRET:?missing secret}"
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"

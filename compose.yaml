@@ -1,0 +1,31 @@
+name: softmeet-production
+services:
+  softmeet:
+    build: .
+    image: ${SOFTMEET_IMAGE:-softmeet:local}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    environment:
+      APP_URL: ${APP_URL:?URL pubblico HTTPS richiesto}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Email admin richiesta}
+      ADMIN_NAME: ${ADMIN_NAME:-Amministratore}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?}
+      LIVEKIT_URL: ${LIVEKIT_URL:?URL pubblico WSS richiesto}
+      LIVEKIT_RTC_IP: ${LIVEKIT_RTC_IP:?IPv4 raggiungibile dai client richiesto}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    volumes:
+      - softmeet-data:/data
+    ports:
+      - "${PROXY_BIND_IP:-127.0.0.1}:8080:8080"
+      - "${PROXY_BIND_IP:-127.0.0.1}:7880:7880"
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+volumes:
+  softmeet-data:

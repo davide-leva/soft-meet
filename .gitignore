@@ -3,3 +3,11 @@ dist
 .npm-cache
 test-results
 debug.log
+.livekit/
+.env
+.env.local
+
+data/
+.env.*
+!.env.example
+playwright-report/

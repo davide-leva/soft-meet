@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!.npmrc
+!frontend/
+!frontend/package.json
+!frontend/src/
+!frontend/src/**
+!frontend/tsconfig.json
+!frontend/index.html
+!frontend/vite.config.mjs
+!server/
+!server/package.json
+!server/*.mjs
+!server/test/
+!server/test/*.mjs
+
