@@ -2,9 +2,10 @@ FROM livekit/livekit-server:v1.14.1 AS livekit
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
+COPY vendor/ vendor/
 COPY frontend/package.json frontend/
 COPY server/package.json server/
-RUN --mount=type=cache,target=/app/.npm-cache --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --no-fund --no-audit
+RUN --mount=type=cache,target=/app/.npm-cache npm ci --no-fund --no-audit
 
 FROM deps AS build
 COPY frontend/ frontend/
@@ -14,6 +15,7 @@ RUN npm test && npm run build
 FROM node:24-alpine AS runtime-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor/ vendor/
 COPY server/package.json server/
 COPY frontend/package.json frontend/
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --workspace=server --no-audit --no-fund

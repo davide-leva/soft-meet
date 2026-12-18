@@ -81,4 +81,4 @@ sha256sum -c softmeet.tar.gz.sha256
 docker load -i softmeet.tar.gz
 ```
 
-Il runner deve poter scaricare @avel/ui dal registro configurato in .npmrc. Se il registro richiede credenziali, predisporre autenticazione per npm e un secret BuildKit di nome npmrc per la build. Non inserire token nel file versionato.
+Il frontend usa `vendor/avel-ui-0.4.0.tgz` per installare `@avel/ui` anche in CI e Docker senza accesso al registro interno. L’archivio contiene la libreria compilata e va condiviso solo con chi è autorizzato a riceverla. Per aggiornarla, sostituire l’archivio, aggiornare il percorso in `frontend/package.json` e rigenerare `package-lock.json` con `npm install --package-lock-only` dalla radice.

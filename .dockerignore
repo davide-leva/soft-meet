@@ -2,6 +2,8 @@
 !package.json
 !package-lock.json
 !.npmrc
+!vendor/
+!vendor/avel-ui-*.tgz
 !frontend/
 !frontend/package.json
 !frontend/src/
