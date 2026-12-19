@@ -48,6 +48,7 @@ export function createApp(db, env, { dev = false, sendPush } = {}) {
                 new URL(env.LIVEKIT_URL.replace(/^ws/, "http")).origin,
               ],
               "media-src": ["'self'", "blob:"],
+              "img-src": ["'self'", "data:", "blob:"],
               "worker-src": ["'self'", "blob:"],
               "frame-ancestors": ["'none'"],
               "upgrade-insecure-requests": secure ? [] : null,

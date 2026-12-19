@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import ImageShare from "./ImageShare";
 import { Attachment, useAttachments } from "./Attachments";
 import { api } from "./meetingApi";
 import {
@@ -448,7 +449,10 @@ function MediaButton({
   const { buttonProps, enabled } = useTrackToggle({
     source,
     captureOptions: screen
-      ? { audio: true, selfBrowserSurface: "include" }
+      ? navigator.maxTouchPoints > 0 &&
+        !navigator.mediaDevices.getSupportedConstraints().displaySurface
+        ? { audio: false, resolution: { width: 0, height: 0 } }
+        : { audio: true, selfBrowserSurface: "include" }
       : undefined,
     onDeviceError: () =>
       fail(label + " non disponibile. Controlla i permessi del browser."),
@@ -928,8 +932,10 @@ export default function Conference({
         <div className="call-tools">
           <MediaButton source={Track.Source.Microphone} fail={setError} />
           <MediaButton source={Track.Source.Camera} fail={setError} />
-          {typeof navigator.mediaDevices?.getDisplayMedia === "function" && (
+          {typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
             <MediaButton source={Track.Source.ScreenShare} fail={setError} />
+          ) : (
+            <ImageShare fail={setError} />
           )}
           <Button
             className="lk-disconnect-button"

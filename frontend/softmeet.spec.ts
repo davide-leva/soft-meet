@@ -817,3 +817,42 @@ test("PWA e preferenze Web Push per dispositivo", async ({ page }) => {
     (await (await page.request.get("/api/push")).json()).preferences,
   ).toBeNull();
 });
+
+test("tablet senza cattura schermo presenta uno screenshot solo dopo conferma", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", {
+      value: undefined,
+    }),
+  );
+  const url = await internalRoom(page);
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto(url);
+    await tab.getByText("Entra nella stanza").click();
+  }
+  await expect(other.locator(".lk-participant-tile")).toHaveCount(2);
+  const shared = other.locator(
+    '.lk-participant-tile[data-lk-source="screen_share"] video',
+  );
+  await page.getByRole("button", { name: "Condividi schermo" }).click();
+  await page
+    .getByLabel("Scegli immagine")
+    .setInputFiles({
+      name: "tablet.png",
+      mimeType: "image/png",
+      buffer: await page.screenshot(),
+    });
+  await expect(page.getByAltText("Anteprima dello screenshot")).toBeVisible();
+  await expect(shared).toHaveCount(0);
+  await page.getByRole("button", { name: "Presenta a tutti" }).click();
+  await expect(shared).toBeVisible();
+  await expect
+    .poll(() => shared.evaluate((v: HTMLVideoElement) => v.videoWidth))
+    .toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Interrompi condivisione" }).click();
+  await expect(shared).toHaveCount(0);
+});
