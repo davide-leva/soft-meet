@@ -6,6 +6,7 @@ import {
 } from "@livekit/components-react";
 import "@livekit/components-styles";
 import { Button } from "@avel/ui";
+import type { Devices } from "./PreJoin";
 import type { Room } from "./data";
 import { api } from "./meetingApi";
 
@@ -91,11 +92,13 @@ function Conference({ room, host }: { room: Room; host: boolean }) {
 export default function Meeting({
   room,
   name,
+  devices,
   host,
   leave,
 }: {
   room: Room;
   name: string;
+  devices: Devices;
   host: boolean;
   leave: () => void;
 }) {
@@ -198,8 +201,8 @@ export default function Meeting({
       data-lk-theme="default"
       token={access.token}
       serverUrl={access.url}
-      audio={false}
-      video={false}
+      audio={devices.audio}
+      video={devices.video}
       onDisconnected={connected ? leave : connectionError}
       onConnected={() => setConnected(true)}
       onError={connectionError}

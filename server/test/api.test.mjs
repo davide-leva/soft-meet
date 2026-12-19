@@ -200,3 +200,33 @@ test("trasferimento delle stanze e invalidazione della sala di attesa", async (t
   await user("meeting", { action: "host", id }, 403);
   assert.ok((await host("meeting", { action: "host", id })).token);
 });
+
+test("codici di sette caratteri e sostituzione dei link precedenti", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "softmeet-id-"));
+  const file = join(folder, "test.sqlite");
+  try {
+    const first = await fixture(t, file);
+    const saved = await first.host("rooms", { ...room, public: true });
+    assert.match(saved.id, /^[a-z0-9]{7}$/);
+    const old = "abcdef-123456-abcdef";
+    first.db.prepare("UPDATE rooms SET id=?").run(old);
+    first.db
+      .prepare(
+        "INSERT INTO requests(hash,requestId,room,name,expires) VALUES(?,?,?,?,?)",
+      )
+      .run("hash", "req", old, "Ospite", Date.now() + 60000);
+    first.stop();
+    const next = await fixture(t, file);
+    const [updated] = (await next.host("state")).rooms;
+    assert.match(updated.id, /^[a-z0-9]{7}$/);
+    assert.equal(updated.name, saved.name);
+    assert.equal(
+      next.db.prepare("SELECT room FROM requests").get().room,
+      updated.id,
+    );
+    await next.host("rooms/" + old, undefined, 400, "GET");
+    next.stop();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

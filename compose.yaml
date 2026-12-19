@@ -22,8 +22,8 @@ services:
     volumes:
       - softmeet-data:/data
     ports:
-      - "${PROXY_BIND_IP:-127.0.0.1}:8081:8080"
-      - "${PROXY_BIND_IP:-127.0.0.1}:7880:7880"
+      - "${PROXY_BIND_IP:-0.0.0.0}:8081:8080"
+      - "${PROXY_BIND_IP:-0.0.0.0}:7880:7880"
       - "7881:7881/tcp"
       - "7882:7882/udp"
 volumes:

@@ -43,18 +43,24 @@ curl -fsS https://meet.example.org/healthz
 | HTTPS e WSS di LiveKit         | HTTP 7880           | Inoltrare l’intero host RTC. Abilitare WebSocket Upgrade e timeout lunghi.           |
 | WebRTC                         | UDP 7882 e TCP 7881 | Inoltrare direttamente al nodo LiveKit sulle stesse porte, anche in presenza di NAT. |
 
-`PROXY_BIND_IP` vale 127.0.0.1 se il proxy gira sullo stesso host. Se è su un altro nodo usare l’IP privato del server e limitare 8081 e 7880 al proxy. Conservare Host, impostare X-Forwarded-Proto e riscrivere X-Forwarded-For con l’indirizzo attendibile del client. Configurare `TRUSTED_PROXIES` con i soli IP o CIDR del proxy visti da Node, separati da virgola. Senza questa impostazione i limiti sono applicati all’IP della connessione diretta. Il flag Secure dei cookie dipende da APP_URL. Non serve un certificato dentro l’immagine.
+Compose pubblica le porte TCP 8081 e 7880 su tutte le interfacce IPv4 (`PROXY_BIND_IP=0.0.0.0`). Limitare l’accesso a queste porte al solo proxy tramite firewall e regole di rete cloud. Per restringere l’ascolto a una singola interfaccia impostare `PROXY_BIND_IP` sull’IP privato del server raggiungibile dal proxy.
+
+Se Nginx Proxy Manager gira in un container separato, usare come destinazione l’IP privato del server. Se il vecchio file di ambiente contiene `PROXY_BIND_IP=127.0.0.1`, rimuovere la riga o sostituire il valore con l’IP privato, poi rieseguire `docker compose up -d` con lo stesso file di ambiente. Il valore esplicito ha precedenza sul default di Compose.
+
+Conservare Host, impostare X-Forwarded-Proto e riscrivere X-Forwarded-For con l’indirizzo attendibile del client. Configurare `TRUSTED_PROXIES` con i soli IP o CIDR del proxy visti da Node, separati da virgola. Senza questa impostazione i limiti sono applicati all’IP della connessione diretta. Il flag Secure dei cookie dipende da APP_URL. Non serve un certificato dentro l’immagine.
 
 La configurazione integrata è per un singolo nodo. Per reti che richiedono TURN, configurare un servizio RTC con TURN raggiungibile. È possibile avviare la stessa immagine con `LIVEKIT_BUNDLED=false`, impostare LIVEKIT_URL e le chiavi del servizio esterno e, se necessario, `LIVEKIT_INTERNAL_URL` per l’API di gestione HTTP(S). In questo caso pubblicare soltanto la porta 8080 dell’app. Per i segreti montati su file sono disponibili `ADMIN_PASSWORD_FILE` e `LIVEKIT_API_SECRET_FILE` in alternativa alle variabili dirette. L’utente del container deve poter leggere i file e scrivere in /data.
 
 ## Account, stanze e accessi
+
+I codici di ingresso sono di 7 caratteri alfanumerici. Al primo avvio dopo l’aggiornamento, le stanze con codici di lunghezza diversa ricevono nuovi codici. Condividere di nuovo i link di invito perché quelli precedenti non funzionano più.
 
 Il primo avvio crea l’amministratore se il database è vuoto. Cambiare la password dal profilo e rimuovere la password iniziale dalla configurazione dopo il bootstrap. Modificare la variabile non reimposta una password esistente. Creare i profili da **Utenti**, fornire la password iniziale con un canale riservato e chiedere al destinatario di cambiarla. Le sessioni durano 12 ore. Il cambio password revoca le altre sessioni. Rimuovere un utente trasferisce le sue stanze all’amministratore.
 
 - Le stanze interne sono aperte a tutti gli utenti o solo ai destinatari selezionati. Il creatore conserva l’accesso. Solo il creatore può modificare o eliminare una stanza.
 - Per una stanza pubblica aprire il link in una finestra privata, inserire un nome e chiedere l’accesso. Il creatore vede le richieste durante la conferenza. L’approvazione abilita un singolo ritiro del token. Le richieste inattive scadono dopo 60 secondi.
 - I token di ingresso sono validi al massimo 60 secondi. La scadenza della stanza è gestita dal server. Le modifiche ai permessi sostituiscono il canale LiveKit e interrompono la conferenza precedente. Anche la rimozione di un utente ruota i canali interni a cui aveva accesso. I partecipanti rimasti autorizzati possono rientrare dal link. La pulizia dei canali viene eseguita ogni cinque secondi con nuovi tentativi in caso di indisponibilità di LiveKit.
-- La chat è quella della conferenza LiveKit e non viene archiviata. Microfono e videocamera partono spenti. La demo non invia email.
+- La chat è quella della conferenza LiveKit e non viene archiviata. Prima di entrare si possono attivare separatamente microfono e webcam, entrambi inizialmente spenti. L’anteprima video è locale e si interrompe anche durante l’attesa di ammissione. La demo non invia email.
 
 ## Operazioni
 

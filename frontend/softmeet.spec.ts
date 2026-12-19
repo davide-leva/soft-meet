@@ -35,7 +35,22 @@ test("stanza temporanea pubblica, ospite e video tra schede", async ({
   const id = (await page.locator("[role=dialog] p").innerText())
     .split("Codice ")[1]
     .split(" ")[0];
+  expect(id).toMatch(/^[a-z0-9]{7}$/);
+  await page.getByRole("button", { name: "Webcam" }).click();
+  await expect
+    .poll(() =>
+      page
+        .getByLabel("Anteprima webcam")
+        .evaluate((v: HTMLVideoElement) => v.videoWidth),
+    )
+    .toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Microfono" }).click();
   await page.getByText("Entra nella stanza").click();
+  for (const source of ["camera", "microphone"]) {
+    await expect(
+      page.locator(`button[data-lk-source="${source}"]`),
+    ).toHaveAttribute("data-lk-enabled", "true");
+  }
   const other = await browser.newPage();
   await other.goto("/#" + id);
   const unauthorized = await other.request.post("/api/meeting", {
@@ -65,7 +80,9 @@ test("stanza temporanea pubblica, ospite e video tra schede", async ({
   await page.getByText("Ammetti").click();
   await expect(page.locator(".lk-participant-tile")).toHaveCount(2);
   await expect(other.locator(".lk-participant-tile")).toHaveCount(2);
-  await page.locator('button[data-lk-source="camera"]').click();
+  await expect(
+    other.locator('button[data-lk-source="camera"]'),
+  ).toHaveAttribute("data-lk-enabled", "false");
   await expect
     .poll(() =>
       other
@@ -229,4 +246,47 @@ test("menu della stanza su mobile e da tastiera", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(access).toBeFocused();
   await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("anteprima locale e rilascio della webcam", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(await internalRoom(page));
+  const camera = page.getByRole("button", { name: "Webcam" });
+  await expect(camera).toHaveAttribute("aria-pressed", "false");
+  await camera.click();
+  const preview = page.getByLabel("Anteprima webcam");
+  await expect(preview).toBeVisible();
+  const track = await preview.evaluateHandle(
+    (v: HTMLVideoElement) => (v.srcObject as MediaStream).getVideoTracks()[0],
+  );
+  await expect(page.getByRole("button", { name: "Microfono" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await page.keyboard.press("Escape");
+  await expect.poll(() => track.evaluate((t) => t.readyState)).toBe("ended");
+});
+
+test("webcam negata, ingresso con solo microfono", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    navigator.mediaDevices.getUserMedia = (constraints) =>
+      constraints?.video
+        ? Promise.reject(new DOMException("Denied", "NotAllowedError"))
+        : original(constraints);
+  });
+  await page.goto(await internalRoom(page));
+  await page.getByRole("button", { name: "Webcam" }).click();
+  await expect(page.getByText(/Webcam non disponibile/)).toBeVisible();
+  await page.getByRole("button", { name: "Microfono" }).click();
+  await page.getByText("Entra nella stanza").click();
+  await expect(
+    page.locator('button[data-lk-source="microphone"]'),
+  ).toHaveAttribute("data-lk-enabled", "true");
+  await expect(page.locator('button[data-lk-source="camera"]')).toHaveAttribute(
+    "data-lk-enabled",
+    "false",
+  );
 });

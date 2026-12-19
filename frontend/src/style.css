@@ -632,3 +632,48 @@ label {
     padding: 12px;
   }
 }
+.device-preview {
+  background: #171d32;
+  color: white;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.device-preview > video,
+.device-preview > span {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.device-preview > video {
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.device-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px;
+  background: #242d47;
+}
+.device-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #3a4563;
+}
+.device-controls button[aria-pressed="true"] {
+  background: white;
+  color: #174fba;
+}
+.device-controls button:focus-visible {
+  outline: 2px solid #91caff;
+  outline-offset: 2px;
+}

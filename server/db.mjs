@@ -2,6 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 import { argon2, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
+export function newRoomId(db) {
+  const exists = db.prepare("SELECT 1 FROM rooms WHERE id=?");
+  const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+  let id;
+  do {
+    id = Array.from(randomBytes(7), (byte) => alphabet[byte & 31]).join("");
+  } while (exists.get(id));
+  return id;
+}
+
 export function check(condition, status = 400, message = "Dati non validi") {
   if (!condition) throw Object.assign(new Error(message), { status });
 }
@@ -87,6 +97,17 @@ export async function openDB(file, env) {
       DELETE FROM requests WHERE room=old.id;
     END;
   `);
+  transaction(db, () => {
+    db.exec("PRAGMA defer_foreign_keys=ON");
+    const rooms = db
+      .prepare("SELECT id FROM rooms WHERE length(id) != 7")
+      .all();
+    for (const { id } of rooms) {
+      const next = newRoomId(db);
+      db.prepare("UPDATE rooms SET id=? WHERE id=?").run(next, id);
+      db.prepare("UPDATE requests SET room=? WHERE room=?").run(next, id);
+    }
+  });
   if (!db.prepare("SELECT 1 FROM users WHERE admin=1").get()) {
     const pwd = await passwordHash(env.ADMIN_PASSWORD);
     db.prepare("INSERT INTO users VALUES(?,?,?,1)").run(

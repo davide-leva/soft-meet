@@ -32,6 +32,7 @@ import "@fontsource-variable/inter";
 import "@avel/ui/styles.css";
 import "./style.css";
 import { active, icons, initials, link, type Room, type User } from "./data";
+import PreJoin, { type Devices } from "./PreJoin";
 import Meeting from "./Meeting";
 import SelectField from "./SelectField";
 import { request } from "./meetingApi";
@@ -98,7 +99,7 @@ function App() {
   const [person, setPerson] = useState<User>({ email: "", name: "" });
   const [guest, setGuest] = useState("");
   const [invite, setInvite] = useState("");
-  const [joined, enter] = useState(false);
+  const [joined, enter] = useState<Devices>();
   const [toast, say] = useState("");
   const [, tick] = useState(0);
   const current =
@@ -139,9 +140,9 @@ function App() {
       void refresh();
     }, 3000);
     function route() {
-      enter(false);
+      enter(undefined);
       show("");
-      if (location.hash) void openRoom(location.hash.slice(1));
+      if (location.hash) void openRoom(location.hash.slice(1).toLowerCase());
     }
     if (location.hash) route();
     const close = () => toggle("");
@@ -167,7 +168,7 @@ function App() {
   function dismiss() {
     setMessage("");
     show("");
-    enter(false);
+    enter(undefined);
     history.replaceState(null, "", location.pathname);
   }
   async function copy(r: Room) {
@@ -251,6 +252,7 @@ function App() {
       <Meeting
         key={current.id + ":" + String(current.version)}
         room={current}
+        devices={joined}
         host={host}
         name={askName ? guest.trim() : me!.name}
         leave={dismiss}
@@ -527,7 +529,7 @@ function App() {
         )}
       </main>
       <Dialog
-        open={!!panel || joined}
+        open={!!panel || !!joined}
         onOpenChange={(v) => {
           if (!v) dismiss();
         }}
@@ -625,11 +627,11 @@ function App() {
           {panel === "join" &&
             current &&
             (allowed ? (
-              <form
-                className="fields"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (askName ? guest.trim() : me) enter(true);
+              <PreJoin
+                key={current.id}
+                askName={!!askName}
+                onJoin={(devices) => {
+                  if (askName ? guest.trim() : me) enter(devices);
                 }}
               >
                 <p>
@@ -657,14 +659,7 @@ function App() {
                     </small>
                   </label>
                 )}
-                <small>
-                  Microfono e videocamera saranno disattivati all’ingresso.
-                </small>
-                <Button type="submit">
-                  <Video />
-                  {askName ? "Chiedi di entrare" : "Entra nella stanza"}
-                </Button>
-              </form>
+              </PreJoin>
             ) : me ? (
               <p>Non sei tra i destinatari di questa riunione.</p>
             ) : (

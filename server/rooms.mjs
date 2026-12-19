@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { address, check, text, transaction } from "./db.mjs";
+import { randomUUID } from "node:crypto";
+import { address, check, newRoomId, text, transaction } from "./db.mjs";
 
 export function visible(room, user) {
   return (
@@ -39,11 +39,11 @@ export function view(room, user) {
   };
 }
 export function roomById(db, id) {
-  check(typeof id === "string" && /^[a-z0-9-]{1,64}$/.test(id));
+  check(typeof id === "string" && /^[a-z0-9]{7}$/.test(id));
   const room = read(
     db
       .prepare("SELECT * FROM rooms WHERE id=? AND (expires=0 OR expires>?)")
-      .get(text(id, 64), Date.now()),
+      .get(id, Date.now()),
   );
   check(room, 404, "Stanza non disponibile");
   return room;
@@ -92,7 +92,7 @@ export function save(db, user, input) {
     ).run(...fields, changed ? randomUUID() : old.channel, id);
     return id;
   }
-  const code = randomBytes(9).toString("hex").match(/.{6}/g).join("-");
+  const code = newRoomId(db);
   db.prepare(
     "INSERT INTO rooms(name,icon,public,expires,recipients,id,organizer,channel) VALUES(?,?,?,?,?,?,?,?)",
   ).run(...fields, code, user.email, randomUUID());
