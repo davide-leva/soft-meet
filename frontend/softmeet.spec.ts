@@ -13,7 +13,7 @@ async function internalRoom(page: Page) {
   const response = await page.request.post("/api/rooms", {
     data: { name: "Test " + randomUUID(), icon: 0, public: false, expires: 0 },
   });
-  return "/#" + (await response.json()).id;
+  return "/" + (await response.json()).id;
 }
 test.beforeEach(async ({ page }) => login(page));
 test("stanza temporanea pubblica, ospite e video tra schede", async ({
@@ -52,7 +52,7 @@ test("stanza temporanea pubblica, ospite e video tra schede", async ({
     ).toHaveAttribute("data-lk-enabled", "true");
   }
   const other = await browser.newPage();
-  await other.goto("/#" + id);
+  await other.goto("/" + id);
   const unauthorized = await other.request.post("/api/meeting", {
     data: { action: "host", id, name: "Davide Leva" },
   });
@@ -65,7 +65,7 @@ test("stanza temporanea pubblica, ospite e video tra schede", async ({
   await expect(page.getByText("Marco", { exact: true })).toBeVisible();
   await other.getByText("Annulla").click();
   await expect(page.getByText("Marco", { exact: true })).toHaveCount(0);
-  await other.goto("/#" + id);
+  await other.goto("/" + id);
   await other.getByLabel("Il tuo nome").fill("Ospite");
   await other.getByText("Chiedi di entrare").click();
   await expect(other.getByText(/attendi che/)).toBeVisible();
@@ -110,12 +110,30 @@ test("schermo e videocamera indipendenti tra schede", async ({
   await other.getByText("Entra nella stanza").click();
   await expect(page.locator(".lk-participant-tile")).toHaveCount(2);
   await page.locator('button[data-lk-source="camera"]').click();
+  await expect(
+    other.locator('.pair .gallery [data-lk-local-participant="false"]'),
+  ).toHaveCount(1);
+  await expect(
+    other.locator('.pair .filmstrip [data-lk-local-participant="true"]'),
+  ).toHaveCount(1);
+  await other.locator(".gallery .expand-feed").click();
+  await expect(other.locator(".lk-participant-tile")).toHaveCount(1);
+  await other.getByRole("button", { name: "Ripristina vista" }).click();
+  await other.getByRole("button", { name: "Vista a griglia" }).click();
+  await expect(other.locator(".gallery .lk-participant-tile")).toHaveCount(2);
+  await other.getByRole("button", { name: "Vista automatica" }).click();
   const share = page.locator('button[data-lk-source="screen_share"]');
   await share.click();
   const shared = other.locator(
     '.lk-participant-tile[data-lk-source="screen_share"] video',
   );
   await expect(shared).toBeVisible();
+  await expect(
+    other.locator(
+      '.gallery .lk-participant-tile[data-lk-source="screen_share"]',
+    ),
+  ).toHaveCount(1);
+  await expect(other.locator(".filmstrip .lk-participant-tile")).toHaveCount(2);
   await expect
     .poll(() => shared.evaluate((v: HTMLVideoElement) => v.videoWidth))
     .toBeGreaterThan(0);
@@ -157,7 +175,7 @@ test("solo gli invitati vedono la stanza e possono entrare dal link", async ({
   await page.getByText("Crea stanza").click();
   await expect(page.getByText("Colloquio")).toBeVisible();
   const url =
-    "/#" + (await (await page.request.get("/api/state")).json()).rooms[0].id;
+    "/" + (await (await page.request.get("/api/state")).json()).rooms[0].id;
   const other = await browser.newPage();
   await login(other, "luca@example.org");
   await other.goto(url);
@@ -289,4 +307,34 @@ test("webcam negata, ingresso con solo microfono", async ({ page }) => {
     "data-lk-enabled",
     "false",
   );
+});
+
+test("invito senza cancelletto, ricarica, chat e partecipanti", async ({
+  page,
+  context,
+}) => {
+  const path = await internalRoom(page);
+  await page.goto("/");
+  const url = new URL(path, page.url()).href;
+  await page.getByLabel("Link o codice").fill(url);
+  await page.getByRole("button", { name: "Partecipa", exact: true }).click();
+  await expect(page).toHaveURL(url);
+  await page.reload();
+  await page.getByText("Entra nella stanza").click();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page
+    .locator(".call-head")
+    .getByRole("button", { name: "Copia link" })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(url);
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await page.getByLabel("Messaggio", { exact: true }).fill("Ciao a tutti!");
+  await page.getByRole("button", { name: "Invia", exact: true }).click();
+  await expect(page.getByRole("log")).toContainText("Ciao a tutti!");
+  await page.getByRole("button", { name: "Partecipanti", exact: true }).click();
+  await expect(page.locator(".person")).toHaveCount(1);
+  await page.getByRole("button", { name: "Esci dalla riunione" }).click();
+  await expect(page).toHaveURL(new URL("/", url).href);
 });

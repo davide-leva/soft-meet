@@ -65,6 +65,9 @@ if (dev) {
     }),
   );
   app.use(express.static(resolve("frontend/dist"), { maxAge: 0 }));
+  app.get(/^\/[a-z0-9]{7}\/?$/i, (_req, res) =>
+    res.sendFile(resolve("frontend/dist/index.html")),
+  );
 }
 async function shutdown(code) {
   if (closing) return;

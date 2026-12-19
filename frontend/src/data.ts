@@ -32,7 +32,7 @@ export type Room = {
 };
 export type User = { name: string; email: string; admin?: boolean };
 export function link(r: Room) {
-  return location.origin + location.pathname + "#" + r.id;
+  return location.origin + "/" + r.id;
 }
 export function initials(name: string) {
   return name

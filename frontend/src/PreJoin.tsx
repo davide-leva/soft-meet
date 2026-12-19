@@ -89,7 +89,8 @@ export default function PreJoin({
           </span>
         )}
         <div className="device-controls">
-          <button
+          <Button
+            variant="secondary"
             type="button"
             aria-label="Webcam"
             aria-pressed={camera.enabled}
@@ -97,8 +98,9 @@ export default function PreJoin({
           >
             {camera.enabled ? <Video /> : <VideoOff />}
             {camera.enabled ? "Spegni webcam" : "Accendi webcam"}
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="secondary"
             type="button"
             aria-label="Microfono"
             aria-pressed={mic.enabled}
@@ -106,7 +108,7 @@ export default function PreJoin({
           >
             {mic.enabled ? <Mic /> : <MicOff />}
             {mic.enabled ? "Spegni microfono" : "Accendi microfono"}
-          </button>
+          </Button>
         </div>
       </div>
       {pending && (

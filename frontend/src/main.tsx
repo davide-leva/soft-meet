@@ -1,3 +1,4 @@
+import Brand from "./Brand";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -122,15 +123,22 @@ function App() {
   const needsRecipient =
     !draft.public && !!draft.recipients && !selected.length;
   const admin = me?.admin;
+  const navigation = useRef(0);
   async function openRoom(id: string) {
+    const currentNavigation = ++navigation.current;
+    id = id.toLowerCase();
+    if (!/^[a-z0-9]{7}$/.test(id)) return show("missing");
     setGuest("");
     setMessage("");
     try {
       const room = await request<Room>("/rooms/" + encodeURIComponent(id));
+      if (currentNavigation !== navigation.current) return;
+      if (location.pathname !== "/" + room.id)
+        history.pushState(null, "", "/" + room.id);
       setDraft(room);
       show("join");
     } catch {
-      show("missing");
+      if (currentNavigation === navigation.current) show("missing");
     }
   }
   useEffect(() => {
@@ -140,13 +148,15 @@ function App() {
       void refresh();
     }, 3000);
     function route() {
+      navigation.current++;
       enter(undefined);
       show("");
-      if (location.hash) void openRoom(location.hash.slice(1).toLowerCase());
+      if (location.pathname !== "/")
+        void openRoom(location.pathname.slice(1).replace(/\/$/, ""));
     }
-    if (location.hash) route();
+    route();
     const close = () => toggle("");
-    window.addEventListener("hashchange", route);
+    window.addEventListener("popstate", route);
     window.addEventListener("click", close);
     function escape(e: KeyboardEvent) {
       if (e.key === "Escape") close();
@@ -154,7 +164,7 @@ function App() {
     window.addEventListener("keydown", escape);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("hashchange", route);
+      window.removeEventListener("popstate", route);
       window.removeEventListener("click", close);
       window.removeEventListener("keydown", escape);
     };
@@ -166,10 +176,11 @@ function App() {
     }
   }, [toast]);
   function dismiss() {
+    navigation.current++;
     setMessage("");
     show("");
     enter(undefined);
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", "/");
   }
   async function copy(r: Room) {
     try {
@@ -231,7 +242,12 @@ function App() {
       className="join"
       onSubmit={(e) => {
         e.preventDefault();
-        openRoom(invite.trim().split("#").pop()!.toLowerCase());
+        try {
+          const path = new URL(invite.trim(), location.origin).pathname;
+          void openRoom(path.replace(/^\/|\/$/g, ""));
+        } catch {
+          show("missing");
+        }
       }}
     >
       <Link2 />
@@ -262,16 +278,7 @@ function App() {
     <>
       <header>
         <div className="wrap bar">
-          <div className="brand">
-            <svg viewBox="0 0 40 40">
-              <rect width="40" height="40" rx="12" fill="currentColor" />
-              <path
-                fill="white"
-                d="M8 15q0-3 3-3h10q3 0 3 3v10q0 3-3 3H11q-3 0-3-3zm18 2 5-3q1-1 1 1v10q0 2-1 1l-5-3Z"
-              />
-            </svg>
-            SoftMeet
-          </div>
+          <Brand />
           {me ? (
             <>
               <nav>

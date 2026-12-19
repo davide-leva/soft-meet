@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  LiveKitRoom,
-  VideoConference,
-  useParticipants,
-} from "@livekit/components-react";
+import { LiveKitRoom } from "@livekit/components-react";
 import "@livekit/components-styles";
+import Conference from "./Conference";
 import { Button } from "@avel/ui";
 import type { Devices } from "./PreJoin";
 import type { Room } from "./data";
@@ -72,19 +69,6 @@ function Moderation({ room }: { room: Room }) {
           ))}
         </aside>
       )}
-    </>
-  );
-}
-
-function Conference({ room, host }: { room: Room; host: boolean }) {
-  const participants = useParticipants();
-  return (
-    <>
-      <h2>
-        {room.name} · {participants.length}
-      </h2>
-      {host && <Moderation room={room} />}
-      <VideoConference />
     </>
   );
 }
@@ -208,7 +192,9 @@ export default function Meeting({
       onError={connectionError}
     >
       {connected ? (
-        <Conference room={room} host={host} />
+        <Conference room={room}>
+          {host && <Moderation room={room} />}
+        </Conference>
       ) : (
         <div className="lobby">
           <p>Connessione in corso…</p>
