@@ -1,8 +1,7 @@
 name: softmeet-production
 services:
   softmeet:
-    build: .
-    image: ${SOFTMEET_IMAGE:-softmeet:local}
+    image: ${SOFTMEET_IMAGE:-ghcr.io/davide-leva/soft-meet:latest}
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
@@ -23,7 +22,7 @@ services:
     volumes:
       - softmeet-data:/data
     ports:
-      - "${PROXY_BIND_IP:-127.0.0.1}:8080:8080"
+      - "${PROXY_BIND_IP:-127.0.0.1}:8081:8080"
       - "${PROXY_BIND_IP:-127.0.0.1}:7880:7880"
       - "7881:7881/tcp"
       - "7882:7882/udp"

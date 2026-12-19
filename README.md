@@ -28,22 +28,22 @@ Se cambia l’indirizzo dell’interfaccia di rete su Windows, fermare il dev se
 
 1. Creare un file privato `.env.production` da `.env.example`. Non usare il file di sviluppo. Scegliere una password iniziale lunga e casuale, una chiave LiveKit e un segreto distinti. Si possono generare rispettivamente con `openssl rand -hex 24`, `openssl rand -hex 12` e `openssl rand -hex 32`.
 2. Impostare `APP_URL=https://meet.example.org`, `LIVEKIT_URL=wss://rtc.example.org` e `LIVEKIT_RTC_IP` all’IPv4 raggiungibile dai partecipanti. Sostituire gli indirizzi di esempio con quelli dell’installazione.
-3. Configurare il proxy e il firewall secondo la tabella. Se si usa un'immagine caricata dalla CI, impostare `SOFTMEET_IMAGE=softmeet:<sha>` e passare `--no-build` al posto di `--build`.
+3. Configurare il proxy e il firewall secondo la tabella. Compose scarica `ghcr.io/davide-leva/soft-meet:latest`. Per bloccare la versione impostare `SOFTMEET_IMAGE=ghcr.io/davide-leva/soft-meet:<sha>` con lo SHA completo del commit.
 4. Avviare il servizio e controllare lo stato.
 
 ```sh
-docker compose --env-file .env.production up -d --build
+docker compose --env-file .env.production up -d --pull always
 docker compose --env-file .env.production ps
 curl -fsS https://meet.example.org/healthz
 ```
 
 | Traffico                       | Destinazione        | Configurazione                                                                       |
 | ------------------------------ | ------------------- | ------------------------------------------------------------------------------------ |
-| HTTPS del sito, incluse le API | HTTP 8080           | Inoltrare l’intero host dell’app. Escludere /api dalla cache.                        |
+| HTTPS del sito, incluse le API | HTTP 8081           | Inoltrare l’intero host dell’app. Escludere /api dalla cache.                        |
 | HTTPS e WSS di LiveKit         | HTTP 7880           | Inoltrare l’intero host RTC. Abilitare WebSocket Upgrade e timeout lunghi.           |
 | WebRTC                         | UDP 7882 e TCP 7881 | Inoltrare direttamente al nodo LiveKit sulle stesse porte, anche in presenza di NAT. |
 
-`PROXY_BIND_IP` vale 127.0.0.1 se il proxy gira sullo stesso host. Se è su un altro nodo usare l’IP privato del server e limitare 8080 e 7880 al proxy. Conservare Host, impostare X-Forwarded-Proto e riscrivere X-Forwarded-For con l’indirizzo attendibile del client. Configurare `TRUSTED_PROXIES` con i soli IP o CIDR del proxy visti da Node, separati da virgola. Senza questa impostazione i limiti sono applicati all’IP della connessione diretta. Il flag Secure dei cookie dipende da APP_URL. Non serve un certificato dentro l’immagine.
+`PROXY_BIND_IP` vale 127.0.0.1 se il proxy gira sullo stesso host. Se è su un altro nodo usare l’IP privato del server e limitare 8081 e 7880 al proxy. Conservare Host, impostare X-Forwarded-Proto e riscrivere X-Forwarded-For con l’indirizzo attendibile del client. Configurare `TRUSTED_PROXIES` con i soli IP o CIDR del proxy visti da Node, separati da virgola. Senza questa impostazione i limiti sono applicati all’IP della connessione diretta. Il flag Secure dei cookie dipende da APP_URL. Non serve un certificato dentro l’immagine.
 
 La configurazione integrata è per un singolo nodo. Per reti che richiedono TURN, configurare un servizio RTC con TURN raggiungibile. È possibile avviare la stessa immagine con `LIVEKIT_BUNDLED=false`, impostare LIVEKIT_URL e le chiavi del servizio esterno e, se necessario, `LIVEKIT_INTERNAL_URL` per l’API di gestione HTTP(S). In questo caso pubblicare soltanto la porta 8080 dell’app. Per i segreti montati su file sono disponibili `ADMIN_PASSWORD_FILE` e `LIVEKIT_API_SECRET_FILE` in alternativa alle variabili dirette. L’utente del container deve poter leggere i file e scrivere in /data.
 
@@ -74,7 +74,11 @@ docker build -t softmeet:local .
 
 Per i test browser locali lasciare attivi LiveKit e il dev server per il relay Windows. Playwright avvia il frontend compilato e le API su localhost:5184 con un database di test separato. `CHROME` permette di indicare un eseguibile compatibile. Usare `E2E_URL` solo per un container di test vuoto con le credenziali fittizie del workflow.
 
-La GitHub Action viene eseguita sulle pull request, sui push a main o master, sui tag v* e manualmente. Esegue audit npm, test delle API durante la build e test browser contro il container. Fuori dalle pull request allega `softmeet.tar.gz` e il checksum all’esecuzione per 14 giorni. Non pubblica su registri e non effettua deploy. Dopo aver estratto l’artefatto, verificare e caricare l’immagine.
+La GitHub Action viene eseguita sulle pull request, sui push a main o master, sui tag v* e manualmente. Esegue audit npm, test delle API durante la build e test browser contro il container. Fuori dalle pull request allega `softmeet.tar.gz` e il checksum all’esecuzione per 14 giorni. Dopo i test pubblica la stessa immagine su GHCR con lo SHA completo e con `latest` sul ramo predefinito o con il tag di versione sui tag `v*`. Le pull request non pubblicano immagini. Il deploy resta manuale.
+
+Al primo caricamento aprire [le impostazioni del pacchetto](https://github.com/users/davide-leva/packages/container/soft-meet/settings) e selezionare **Change visibility → Public** per consentire il pull anonimo. La visibilità del repository è indipendente da quella del pacchetto.
+
+Per usare l’archivio offline impostare `SOFTMEET_IMAGE=softmeet:<sha>` e avviare Compose con `up -d --pull never` dopo il caricamento. Dopo aver estratto l’artefatto, verificare e caricare l’immagine.
 
 ```sh
 sha256sum -c softmeet.tar.gz.sha256
