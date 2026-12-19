@@ -36,6 +36,9 @@ jobs:
           npm ci --no-fund --no-audit
           npm audit --omit=dev --audit-level=high
           npm run android:sync -w frontend
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
       - name: Build universal APK
         working-directory: frontend/android
         run: |
@@ -43,8 +46,16 @@ jobs:
           if [[ "$PUBLISH" == true ]]; then variant=Release; fi
           version="dev-${GITHUB_SHA:0:12}"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME//[^a-zA-Z0-9_.-]/-}"; fi
-          ./gradlew --no-daemon ":app:assemble$variant" \
-            -PsoftmeetVersionCode="$((GITHUB_RUN_NUMBER + 1))" -PsoftmeetVersionName="$version"
+          set -o pipefail
+          args=(--no-daemon ":app:assemble$variant"
+            -PsoftmeetVersionCode="$((GITHUB_RUN_NUMBER + 1))" -PsoftmeetVersionName="$version")
+          log="$RUNNER_TEMP/softmeet-gradle.log"
+          if ! ./gradlew "${args[@]}" 2>&1 | tee "$log"; then
+            grep -qF 'https://repo.maven.apache.org/' "$log" && grep -qF 'status code 429' "$log" || exit 1
+            echo "::warning::Maven Central rate limited the build. Retrying once with Google's Maven Central mirror."
+            sleep 15
+            ./gradlew "${args[@]}" --init-script "$GITHUB_WORKSPACE/.github/maven-mirror.init.gradle"
+          fi
       - name: Sign release APK
         if: env.PUBLISH == 'true'
         env:

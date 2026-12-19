@@ -1,0 +1,11 @@
+// Only used on a rate-limited CI retry. Cover plugin and app dependencies,
+// including repositories declared by Capacitor in node_modules.
+beforeProject { project ->
+    [project.buildscript.repositories, project.repositories].each { repositories ->
+        repositories.withType(MavenArtifactRepository).all { repo ->
+            if (repo.url?.host == 'repo.maven.apache.org') {
+                repo.url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            }
+        }
+    }
+}
