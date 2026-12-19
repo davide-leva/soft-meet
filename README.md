@@ -74,11 +74,11 @@ docker build -t softmeet:local .
 
 Per i test browser locali lasciare attivi LiveKit e il dev server per il relay Windows. Playwright avvia il frontend compilato e le API su localhost:5184 con un database di test separato. `CHROME` permette di indicare un eseguibile compatibile. Usare `E2E_URL` solo per un container di test vuoto con le credenziali fittizie del workflow.
 
-La GitHub Action viene eseguita sulle pull request, sui push a main o master, sui tag v* e manualmente. Esegue audit npm, test delle API durante la build e test browser contro il container. Fuori dalle pull request allega `softmeet.tar.gz` e il checksum all’esecuzione per 14 giorni. Dopo i test pubblica la stessa immagine su GHCR con lo SHA completo e con `latest` sul ramo predefinito o con il tag di versione sui tag `v*`. Le pull request non pubblicano immagini. Il deploy resta manuale.
+La GitHub Action viene eseguita sulle pull request, sui push a main o master, sui tag v* e manualmente. Su runner nativi Linux AMD64 e ARM64 esegue audit npm, test delle API durante la build e test browser contro il container. Fuori dalle pull request allega `softmeet.tar.gz` e il checksum all’esecuzione per 14 giorni. Dopo il successo di entrambe le build pubblica un unico manifest multipiattaforma su GHCR con lo SHA completo e con `latest` sul ramo predefinito o con il tag di versione sui tag `v*`. Le pull request non pubblicano immagini. Il deploy resta manuale.
 
 Al primo caricamento aprire [le impostazioni del pacchetto](https://github.com/users/davide-leva/packages/container/soft-meet/settings) e selezionare **Change visibility → Public** per consentire il pull anonimo. La visibilità del repository è indipendente da quella del pacchetto.
 
-Per usare l’archivio offline impostare `SOFTMEET_IMAGE=softmeet:<sha>` e avviare Compose con `up -d --pull never` dopo il caricamento. Dopo aver estratto l’artefatto, verificare e caricare l’immagine.
+Docker seleziona automaticamente l’architettura corretta. Per usare l’archivio offline scegliere quello della propria architettura, impostare `SOFTMEET_IMAGE=softmeet:<sha>` e avviare Compose con `up -d --pull never` dopo il caricamento. Dopo aver estratto l’artefatto, verificare e caricare l’immagine.
 
 ```sh
 sha256sum -c softmeet.tar.gz.sha256
