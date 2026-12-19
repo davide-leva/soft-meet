@@ -111,10 +111,14 @@ test("schermo e videocamera indipendenti tra schede", async ({
   await expect(page.locator(".lk-participant-tile")).toHaveCount(2);
   await page.locator('button[data-lk-source="camera"]').click();
   await expect(
-    other.locator('.pair .gallery [data-lk-local-participant="false"]'),
+    other.locator(
+      '.pair .gallery .lk-participant-tile[data-lk-local-participant="false"]',
+    ),
   ).toHaveCount(1);
   await expect(
-    other.locator('.pair .filmstrip [data-lk-local-participant="true"]'),
+    other.locator(
+      '.pair .filmstrip .lk-participant-tile[data-lk-local-participant="true"]',
+    ),
   ).toHaveCount(1);
   await other.locator(".gallery .expand-feed").click();
   await expect(other.locator(".lk-participant-tile")).toHaveCount(1);
