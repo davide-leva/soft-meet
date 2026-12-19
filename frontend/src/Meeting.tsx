@@ -1,27 +1,47 @@
-import { useCallback, useEffect, useState } from "react";
-import { LiveKitRoom } from "@livekit/components-react";
+import { useCallback, useEffect, useState, useRef } from "react";
+import { DisconnectReason } from "livekit-client";
+import { LiveKitRoom, useRoomContext } from "@livekit/components-react";
 import "@livekit/components-styles";
 import Conference from "./Conference";
 import { Button } from "@avel/ui";
 import type { Devices } from "./PreJoin";
 import type { Room } from "./data";
+import { backgroundAlert } from "./PushSettings";
+import { playNotification, closeAudio, save } from "./preferences";
 import { api } from "./meetingApi";
 
-type Access = { url: string; token: string };
+type Access = { url: string; token: string; moderatorKey?: string };
 type Request = { requestId: string; name: string };
 
-function Moderation({ room }: { room: Room }) {
+function Moderation({
+  room,
+  moderatorKey,
+}: {
+  room: Room;
+  moderatorKey: string;
+}) {
+  const rtc = useRoomContext();
+  const seen = useRef(new Set<string>());
   const [pending, setPending] = useState<Request[]>([]);
   const [error, setError] = useState("");
 
+  function update(requests: Request[]) {
+    if (requests.some((r) => !seen.current.has(r.requestId))) {
+      playNotification("request");
+      if (!rtc.localParticipant.identity.startsWith("owner:"))
+        void backgroundAlert("waiting", room.id);
+    }
+    seen.current = new Set(requests.map((r) => r.requestId));
+    setPending(requests);
+  }
   useEffect(() => {
     let stopped = false;
     let timer: number;
     async function refresh() {
       try {
-        const response = await api("list", room.id);
+        const response = await api("list", room.id, { moderatorKey });
         if (!stopped) {
-          setPending(response.pending);
+          update(response.pending);
           setError("");
         }
       } catch {
@@ -37,11 +57,15 @@ function Moderation({ room }: { room: Room }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [room.id]);
+  }, [room.id, moderatorKey]);
   async function decide(requestId: string, decision: "accepted" | "rejected") {
     try {
-      const result = await api("decide", room.id, { requestId, decision });
-      setPending(result.pending);
+      const result = await api("decide", room.id, {
+        moderatorKey,
+        requestId,
+        decision,
+      });
+      update(result.pending);
     } catch {
       setError("Richiesta non disponibile. Riprova.");
     }
@@ -77,13 +101,13 @@ export default function Meeting({
   room,
   name,
   devices,
-  host,
+  guest,
   leave,
 }: {
   room: Room;
   name: string;
   devices: Devices;
-  host: boolean;
+  guest: boolean;
   leave: () => void;
 }) {
   const [access, setAccess] = useState<Access>();
@@ -98,7 +122,12 @@ export default function Meeting({
       ),
     [],
   );
-  const waiting = room.public && !host;
+  const waiting = guest;
+  useEffect(() => closeAudio, []);
+  const ended = useCallback(() => {
+    setRejected(true);
+    setError("La riunione è terminata per tutti.");
+  }, []);
   useEffect(() => {
     if (!access || connected || error) return;
     const timer = window.setTimeout(connectionError, 15000);
@@ -107,6 +136,7 @@ export default function Meeting({
   useEffect(() => {
     let stopped = false;
     let ticket: string | undefined;
+    let meetingId: string | undefined;
     let timer: number;
     function cancel() {
       if (ticket) void api("cancel", room.id, { ticket }).catch(() => {});
@@ -115,24 +145,25 @@ export default function Meeting({
       try {
         if (stopped) return;
         if (waiting && !ticket) {
-          ticket = (await api("request", room.id, { name })).ticket;
+          ({ ticket, meetingId } = await api("request", room.id, { name }));
           if (stopped) {
             cancel();
             return;
           }
         }
         const data = waiting
-          ? await api("poll", room.id, { ticket })
-          : await api(host ? "host" : "internal", room.id);
+          ? await api("poll", room.id, { ticket, meetingId })
+          : await api(room.public ? "host" : "internal", room.id);
         if (stopped) return;
         if (data.status === "waiting") {
           timer = window.setTimeout(join, 1000);
           return;
         }
         ticket = undefined;
-        if (data.status === "rejected") {
+        if (data.status === "ended") ended();
+        else if (data.status === "rejected") {
           setRejected(true);
-          setError(name + ", il creatore ha rifiutato la tua richiesta.");
+          setError(name + ", un co-host ha rifiutato la tua richiesta.");
         } else setAccess(data);
       } catch {
         if (!stopped)
@@ -149,7 +180,7 @@ export default function Meeting({
       cancel();
       window.removeEventListener("pagehide", cancel);
     };
-  }, [room.id, host, waiting, name, attempt]);
+  }, [room.id, room.public, waiting, name, attempt, ended]);
   if (error || !access)
     return (
       <section className="lobby">
@@ -157,7 +188,7 @@ export default function Meeting({
         <p aria-live="polite">
           {error ||
             (waiting
-              ? name + ", attendi che il creatore ti ammetta nella riunione."
+              ? name + ", attendi che un co-host ti ammetta nella riunione."
               : "Connessione in corso…")}
         </p>
         <div className="actions">
@@ -187,13 +218,38 @@ export default function Meeting({
       serverUrl={access.url}
       audio={devices.audio}
       video={devices.video}
-      onDisconnected={connected ? leave : connectionError}
-      onConnected={() => setConnected(true)}
+      onDisconnected={(reason) => {
+        if (
+          reason === DisconnectReason.ROOM_DELETED ||
+          reason === DisconnectReason.ROOM_CLOSED
+        )
+          ended();
+        else if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+          setRejected(true);
+          setError(
+            "Sei stato rimosso dalla riunione. " +
+              (waiting
+                ? "Per rientrare devi chiedere nuovamente l’accesso."
+                : "Puoi rientrare se hai ancora accesso alla stanza."),
+          );
+        } else if (connected) leave();
+        else connectionError();
+      }}
+      onConnected={() => {
+        if (guest) save("guestName", name);
+        else if (access.moderatorKey)
+          void api("arrived", room.id, {
+            moderatorKey: access.moderatorKey,
+          }).catch(() => {});
+        setConnected(true);
+      }}
       onError={connectionError}
     >
       {connected ? (
-        <Conference room={room}>
-          {host && <Moderation room={room} />}
+        <Conference room={room} moderatorKey={access.moderatorKey}>
+          {room.public && access.moderatorKey && (
+            <Moderation room={room} moderatorKey={access.moderatorKey} />
+          )}
         </Conference>
       ) : (
         <div className="lobby">

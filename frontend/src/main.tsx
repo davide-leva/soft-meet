@@ -1,3 +1,7 @@
+import PeoplePicker from "./PeoplePicker";
+import { unsubscribeBrowser } from "./PushSettings";
+import Preferences, { startAudio, read, save } from "./preferences";
+import Calendar, { type Appointment } from "./Calendar";
 import Brand from "./Brand";
 import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,6 +15,7 @@ import {
 } from "@avel/ui";
 import {
   LayoutGrid,
+  CalendarDays,
   Users,
   ChevronDown,
   Plus,
@@ -37,7 +42,12 @@ import PreJoin, { type Devices } from "./PreJoin";
 import Meeting from "./Meeting";
 import SelectField from "./SelectField";
 import { request } from "./meetingApi";
-type State = { me: User | null; people: User[]; rooms: Room[] };
+type State = {
+  me: User | null;
+  people: User[];
+  rooms: Room[];
+  events?: Appointment[];
+};
 type Panel =
   | "room"
   | "remove"
@@ -50,7 +60,7 @@ type Panel =
   | "deleteUser"
   | "";
 function App() {
-  const [{ me, people, rooms: list }, setState] = useState<State>({
+  const [{ me, people, rooms: list, events = [] }, setState] = useState<State>({
     me: null,
     people: [],
     rooms: [],
@@ -85,7 +95,10 @@ function App() {
       setBusy(false);
     }
   }
-  const [team, setTeam] = useState(false);
+  const [tab, setTab] = useState(
+    location.search.includes("calendar=") ? "Calendario" : "Stanze",
+  );
+  const team = tab === "Utenti";
   const [query, search] = useState("");
   const [filter, setFilter] = useState("Tutte");
   const [menu, toggle] = useState("");
@@ -95,6 +108,7 @@ function App() {
     name: "",
     icon: 0,
     public: false,
+    daily: true,
     expires: 0,
   });
   const [person, setPerson] = useState<User>({ email: "", name: "" });
@@ -110,16 +124,14 @@ function App() {
         ? draft
         : { ...draft, denied: true, organizer: undefined }
       : undefined);
-  const host = !!current?.public && !!me && current.organizer === email;
-  const askName = current?.public && !host;
+  const askName = current?.public && !me;
   const allowed =
     current &&
     (current.public || (!!me && !current.denied && current.organizer));
   const organizer = draft.organizer ?? email;
   const candidates = people.filter((u) => u.email !== organizer);
-  const selected = candidates.filter((u) =>
-    draft.recipients?.includes(u.email),
-  );
+  const recipients = new Set(draft.recipients);
+  const selected = candidates.filter((u) => recipients.has(u.email));
   const needsRecipient =
     !draft.public && !!draft.recipients && !selected.length;
   const admin = me?.admin;
@@ -128,7 +140,7 @@ function App() {
     const currentNavigation = ++navigation.current;
     id = id.toLowerCase();
     if (!/^[a-z0-9]{7}$/.test(id)) return show("missing");
-    setGuest("");
+    setGuest(read("guestName") || "");
     setMessage("");
     try {
       const room = await request<Room>("/rooms/" + encodeURIComponent(id));
@@ -197,8 +209,8 @@ function App() {
       active(r) &&
       match(r.name) &&
       (filter === "Tutte" ||
-        (filter === "Quotidiane" && !r.expires) ||
-        (filter === "Temporanee" && r.expires > 0) ||
+        (filter === "Quotidiane" && r.daily) ||
+        (filter === "Temporanee" && !r.daily && r.expires > 0) ||
         (filter === "Pubbliche" && r.public) ||
         (filter === "Interne" && !r.public)),
   );
@@ -210,11 +222,15 @@ function App() {
         const fields = Object.fromEntries(new FormData(e.currentTarget));
         void submit(async () => {
           await request("/login", "POST", fields);
-          setTeam(false);
+          setTab(
+            location.search.includes("calendar=") ? "Calendario" : "Stanze",
+          );
           search("");
           if (panel === "join") {
             await refresh();
             await openRoom(draft.id);
+          } else if (new URLSearchParams(location.search).has("calendar")) {
+            show("");
           } else dismiss();
         });
       }}
@@ -269,7 +285,7 @@ function App() {
         key={current.id + ":" + String(current.version)}
         room={current}
         devices={joined}
-        host={host}
+        guest={!!askName}
         name={askName ? guest.trim() : me!.name}
         leave={dismiss}
       />
@@ -282,20 +298,27 @@ function App() {
           {me ? (
             <>
               <nav>
-                {["Stanze", "Utenti"].map((t, i) => (
+                {["Stanze", "Calendario", "Utenti"].map((t) => (
                   <button
                     key={t}
-                    className={team === !!i ? "selected" : ""}
+                    className={tab === t ? "selected" : ""}
                     onClick={() => {
-                      setTeam(!!i);
+                      setTab(t);
                       search("");
                     }}
                   >
-                    {i ? <Users /> : <LayoutGrid />}
+                    {t === "Utenti" ? (
+                      <Users />
+                    ) : t === "Calendario" ? (
+                      <CalendarDays />
+                    ) : (
+                      <LayoutGrid />
+                    )}
                     {t}
                   </button>
                 ))}
               </nav>
+              <Preferences internal />
               <button className="profile" onClick={() => show("account")}>
                 <b>{initials(me.name)}</b>
                 <span>{me.name}</span>
@@ -303,7 +326,10 @@ function App() {
               </button>
             </>
           ) : (
-            <Button onClick={() => show("login")}>Accedi</Button>
+            <>
+              <Preferences />
+              <Button onClick={() => show("login")}>Accedi</Button>
+            </>
           )}
         </div>
       </header>
@@ -313,7 +339,7 @@ function App() {
             Server non raggiungibile. Nuovo tentativo in corso…
           </p>
         )}
-        {!team && (
+        {(!me || tab === "Stanze") && (
           <section className="hero">
             <h1>
               {me
@@ -332,6 +358,7 @@ function App() {
                     setDraft({
                       name: "",
                       public: false,
+                      daily: true,
                       expires: 0,
                       icon: 0,
                       id: "",
@@ -347,7 +374,16 @@ function App() {
             </div>
           </section>
         )}
-        {me && (
+        {me && tab === "Calendario" && (
+          <Calendar
+            me={me}
+            people={people}
+            events={events}
+            refresh={refresh}
+            join={openRoom}
+          />
+        )}
+        {me && tab !== "Calendario" && (
           <>
             <div className="toolbar">
               <h2>{team ? "Utenti" : "Le tue stanze"}</h2>
@@ -448,7 +484,8 @@ function App() {
                         <div className={"tile c" + r.icon}>
                           <Icon />
                         </div>
-                        {r.organizer === email && (
+
+                        {r.organizer === email && !r.scheduled && (
                           <div className="relative">
                             <Button
                               variant="ghost"
@@ -487,7 +524,12 @@ function App() {
                       </div>
                       <h3>{r.name}</h3>
                       <div className="meta">
-                        {r.expires ? (
+                        {r.daily ? (
+                          <span title="Scade a mezzanotte (ora italiana)">
+                            <Repeat />
+                            Quotidiana · 00:00
+                          </span>
+                        ) : r.expires ? (
                           <span
                             title={
                               "Scade il " +
@@ -499,8 +541,8 @@ function App() {
                           </span>
                         ) : (
                           <span>
-                            <Repeat />
-                            Quotidiana
+                            <CalendarDays />
+                            Da calendario
                           </span>
                         )}
                         <i />
@@ -565,22 +607,27 @@ function App() {
           {panel === "account" && (
             <>
               <p>{me?.email}</p>
-              <Button onClick={() => show("password")}>Cambia password</Button>
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() =>
-                  submit(async () => {
-                    await request("/logout", "POST", {});
-                    setTeam(false);
-                    search("");
-                    dismiss();
-                  })
-                }
-              >
-                <LogOut />
-                Esci
-              </Button>
+              <div className="actions account-actions">
+                <Button onClick={() => show("password")}>
+                  Cambia password
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    submit(async () => {
+                      await request("/logout", "POST", {});
+                      void unsubscribeBrowser();
+                      setTab("Stanze");
+                      search("");
+                      dismiss();
+                    })
+                  }
+                >
+                  <LogOut />
+                  Esci
+                </Button>
+              </div>
             </>
           )}
           {panel === "password" && me && (
@@ -638,33 +685,54 @@ function App() {
                 key={current.id}
                 askName={!!askName}
                 onJoin={(devices) => {
-                  if (askName ? guest.trim() : me) enter(devices);
+                  if (askName ? guest.trim() : me) {
+                    startAudio();
+                    enter(devices);
+                  }
                 }}
               >
                 <p>
                   {current.public ? "Pubblica" : "Interna"} · Codice{" "}
                   {current.id}
-                  {current.expires
-                    ? " · Scade il " +
-                      new Date(current.expires).toLocaleString("it")
-                    : ""}
+                  {current.daily
+                    ? " · Scade a mezzanotte (ora italiana)"
+                    : current.expires
+                      ? " · Scade il " +
+                        new Date(current.expires).toLocaleString("it")
+                      : ""}
                 </p>
                 {!askName && me ? (
                   <span>Partecipi come {me.name}</span>
                 ) : (
-                  <label>
-                    Il tuo nome
-                    <Input
-                      required
-                      maxLength={60}
-                      pattern=".*\S.*"
-                      value={guest}
-                      onValueChange={setGuest}
-                    />
-                    <small>
-                      Il creatore vedrà questo nome e deciderà se ammetterti.
-                    </small>
-                  </label>
+                  <div>
+                    <label>
+                      Il tuo nome
+                      <Input
+                        required
+                        maxLength={60}
+                        pattern=".*\S.*"
+                        value={guest}
+                        onValueChange={setGuest}
+                      />
+                      <small>
+                        Dopo l’ingresso ricorderemo il nome su questo
+                        dispositivo. Puoi cambiarlo ogni volta.
+                      </small>
+                    </label>
+                    {read("guestName") && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          save("guestName", "");
+                          setGuest("");
+                        }}
+                      >
+                        Dimentica nome
+                      </Button>
+                    )}
+                  </div>
                 )}
               </PreJoin>
             ) : me ? (
@@ -827,19 +895,20 @@ function App() {
               </div>
               <SelectField
                 label="Tipo di stanza"
-                value={draft.expires ? "temp" : "daily"}
+                value={draft.daily || !draft.expires ? "daily" : "temp"}
                 options={[
-                  ["daily", "Quotidiana · link permanente"],
+                  ["daily", "Quotidiana · fino a mezzanotte"],
                   ["temp", "Temporanea"],
                 ]}
                 onChange={(value) =>
                   setDraft({
                     ...draft,
+                    daily: value === "daily",
                     expires: value === "temp" ? Date.now() + 3600000 : 0,
                   })
                 }
               />
-              {!!draft.expires && (
+              {!draft.daily && !!draft.expires && (
                 <SelectField
                   label="Scadenza"
                   value=""
@@ -885,37 +954,21 @@ function App() {
                   />
                   {draft.recipients && (
                     <div>
-                      <div className="recipients">
-                        {candidates.map((u) => (
-                          <label key={u.email}>
-                            <input
-                              type="checkbox"
-                              checked={selected.includes(u)}
-                              onChange={(e) =>
-                                setDraft({
-                                  ...draft,
-                                  recipients: e.target.checked
-                                    ? [...draft.recipients!, u.email]
-                                    : draft.recipients!.filter(
-                                        (id) => id !== u.email,
-                                      ),
-                                })
-                              }
-                            />
-                            <span>
-                              {u.name}
-                              <small>{u.email}</small>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
+                      <PeoplePicker
+                        label="Persone autorizzate"
+                        people={candidates}
+                        value={draft.recipients}
+                        limit={500}
+                        onChange={(recipients) =>
+                          setDraft({ ...draft, recipients })
+                        }
+                      />
                       <small>
                         {!candidates.length
                           ? "Serve un altro profilo. L’amministratore può aggiungerlo in Utenti."
                           : needsRecipient
                             ? "Seleziona almeno un destinatario."
-                            : "Destinatari selezionati: " +
-                              selected.length}{" "}
+                            : ""}{" "}
                         Come organizzatore hai sempre accesso.
                       </small>
                     </div>

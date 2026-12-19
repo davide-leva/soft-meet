@@ -6,6 +6,8 @@
 !vendor/avel-ui-*.tgz
 !frontend/
 !frontend/package.json
+!frontend/public/
+!frontend/public/**
 !frontend/src/
 !frontend/src/**
 !frontend/tsconfig.json

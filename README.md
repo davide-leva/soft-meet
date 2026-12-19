@@ -57,10 +57,45 @@ I codici di ingresso sono di 7 caratteri alfanumerici. Al primo avvio dopo l’a
 
 Il primo avvio crea l’amministratore se il database è vuoto. Cambiare la password dal profilo e rimuovere la password iniziale dalla configurazione dopo il bootstrap. Modificare la variabile non reimposta una password esistente. Creare i profili da **Utenti**, fornire la password iniziale con un canale riservato e chiedere al destinatario di cambiarla. Le sessioni durano 12 ore. Il cambio password revoca le altre sessioni. Rimuovere un utente trasferisce le sue stanze all’amministratore.
 
+- Le stanze **Quotidiane** scadono alla mezzanotte successiva nel fuso italiano (`Europe/Rome`), anche nei giorni di cambio dell’ora. Il creatore può eliminarle prima da **⋯ → Elimina**. Le stanze quotidiane esistenti alla prima installazione di questa versione scadono alla prima mezzanotte dopo l’aggiornamento. Le stanze temporanee e quelle del calendario mantengono le proprie regole.
 - Le stanze interne sono aperte a tutti gli utenti o solo ai destinatari selezionati. Il creatore conserva l’accesso. Solo il creatore può modificare o eliminare una stanza.
-- Per una stanza pubblica aprire il link in una finestra privata, inserire un nome e chiedere l’accesso. Il creatore vede le richieste durante la conferenza. L’approvazione abilita un singolo ritiro del token. Le richieste inattive scadono dopo 60 secondi.
+- Per una stanza pubblica aprire il link in una finestra privata, inserire un nome e chiedere l’accesso. Tutti gli utenti interni autenticati entrano direttamente come co-host e possono ammettere o rifiutare gli ospiti, anche quando il creatore è assente. L’approvazione abilita un singolo ritiro del token. Le richieste inattive scadono dopo 60 secondi.
+- Nel pannello **Partecipanti**, i co-host possono silenziare un singolo microfono o tutti gli altri. Ogni partecipante può riattivare il proprio microfono. La moderazione non interrompe la condivisione dello schermo o il relativo audio.
+- Con **Espelli** un co-host può disconnettere un ospite o un altro co-host, tranne il creatore. L’ospite può chiedere di nuovo l’accesso, mentre un interno autorizzato può rientrare direttamente. L’espulsione non modifica account o permessi.
+- **Esci** lascia la chiamata. In **Partecipanti → Termina per tutti** ogni co-host presente può confermare la chiusura dell’incontro, incluse le richieste in attesa. Il link e il codice restano validi fino alla scadenza o all’eliminazione della stanza.
+- Aprire **Preferenze** dalla dashboard o dalla chiamata per scegliere il tema (automatico, chiaro o scuro) e attivare o disattivare i suoni di ingresso, uscita e richiesta di ammissione. Le impostazioni sono salvate nel browser e non modificano l’audio della conversazione.
 - I token di ingresso sono validi al massimo 60 secondi. La scadenza della stanza è gestita dal server. Le modifiche ai permessi sostituiscono il canale LiveKit e interrompono la conferenza precedente. Anche la rimozione di un utente ruota i canali interni a cui aveva accesso. I partecipanti rimasti autorizzati possono rientrare dal link. La pulizia dei canali viene eseguita ogni cinque secondi con nuovi tentativi in caso di indisponibilità di LiveKit.
-- La chat è quella della conferenza LiveKit e non viene archiviata. Prima di entrare si possono attivare separatamente microfono e webcam, entrambi inizialmente spenti. L’anteprima video è locale e si interrompe anche durante l’attesa di ammissione. La demo non invia email.
+- La chat è quella della conferenza LiveKit e non viene archiviata. Prima di entrare si possono attivare separatamente microfono e webcam, entrambi inizialmente spenti. L’anteprima video è locale e si interrompe anche durante l’attesa di ammissione.
+
+Dopo il primo ingresso riuscito, SoftMeet ricorda il nome dell’ospite esterno nel browser. Prima di ogni nuovo ingresso l’ospite può modificarlo oppure scegliere **Dimentica nome**. Una richiesta rifiutata non sostituisce il nome salvato.
+
+## Notifiche push e installazione
+
+Dopo l’accesso, aprire **Preferenze → Attiva notifiche push**, accettare il permesso del browser e scegliere **Invia notifica di prova**. Ogni dispositivo ha preferenze separate. Quando il browser lo consente, in **Preferenze** compare anche **Installa SoftMeet**. Su [iOS e iPadOS dalla versione 16.4](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) usare **Condividi → Aggiungi alla schermata Home**, quindi aprire SoftMeet dall’icona e abilitare le notifiche.
+
+- Gli invitati ricevono inviti, modifiche e annullamenti. All’apertura della stanza, normalmente 10 minuti prima, il promemoria raggiunge anche l’organizzatore. Toccando l’avviso si apre il giorno dell’incontro o la stanza.
+- L’organizzatore può ricevere avvisi per il primo ingresso di un altro utente interno e per gli ospiti in attesa. I co-host già collegati possono ricevere avvisi locali in secondo piano.
+- Gli avvisi della chat richiedono la chiamata aperta in secondo piano. Il testo dei messaggi resta fuori dalle notifiche.
+
+Le push del server possono arrivare a scheda chiusa. Con il browser completamente terminato la consegna dipende da sistema operativo e browser. Titoli e orari possono apparire sulla schermata di blocco. La scadenza della sessione non interrompe le push. Su dispositivi condivisi usare **Esci** o **Disattiva notifiche push** per rimuovere la sottoscrizione.
+
+In produzione servono HTTPS e accesso in uscita sulla porta 443 ai servizi push dei browser. In sviluppo si può usare localhost. Il server genera le chiavi VAPID al primo avvio e le conserva con le sottoscrizioni in SQLite. Proteggere il volume e i backup. Per il contatto VAPID si può impostare `PUSH_CONTACT=mailto:admin@example.org` in `.env` con un indirizzo presidiato. Se omesso, viene usata l’origine di `APP_URL`. Non occorrono altri container.
+
+## Calendario e inviti interni
+
+In **Calendario → Programma incontro** scegliere titolo, icona e colore, data e ora, fuso e durata (da 5 minuti a 24 ore). I pallini sotto ogni giorno riprendono il colore delle stanze. Se ci sono più di quattro incontri, il calendario mostra anche il numero di quelli aggiuntivi. L’agenda usa il fuso del browser.
+
+Il server crea una stanza privata dedicata 10 minuti prima dell’inizio, anche con tutti i browser chiusi. Se mancano meno di 10 minuti, la crea subito. Al riavvio recupera le aperture previste durante il fermo per gli incontri ancora in programma o in corso. Il codice e il comando **Entra** compaiono all’apertura. La fine prevista non interrompe la chiamata e la stanza resta disponibile finché non viene eliminata.
+
+Solo l’organizzatore e gli utenti interni selezionati (fino a 100) vedono l’incontro e possono accedere alla stanza. Senza invitati l’accesso è riservato all’organizzatore. L’invito appare nel calendario personale, senza email. L’esportazione ICS include il link solo quando la stanza è già stata creata.
+
+Fino alla fine prevista, gestire la stanza dal calendario. Annullare un incontro elimina anche la relativa stanza e disconnette i partecipanti. Se si sposta l’incontro oltre la finestra di apertura, la stanza attuale viene chiusa e ne viene creata una nuova 10 minuti prima del nuovo orario.
+
+## Allegati in chiamata
+
+Usare la graffetta in **Chat** quando è presente almeno un altro partecipante. LiveKit trasferisce file non vuoti di qualsiasi formato tramite il canale dati ai partecipanti connessi in quel momento. Il limite è 10 MiB per file e 100 MiB tra invii e ricezioni per scheda nella chiamata. I file vengono scaricati come dati binari, senza anteprima o scansione antivirus. Aprire solo allegati attendibili.
+
+SoftMeet non salva i file sul server. Chi entra dopo non riceve lo storico. Il pulsante di download resta disponibile fino all’uscita dalla chiamata. Le copie già scaricate rimangono sul dispositivo.
 
 ## Operazioni
 

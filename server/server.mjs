@@ -1,3 +1,5 @@
+import { pushService } from "./push.mjs";
+import { calendarService } from "./calendar.mjs";
 import express from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -14,13 +16,16 @@ import {
 import { read, roomById, save, visible, view, removeUser } from "./rooms.mjs";
 import { meetingService } from "./meeting.mjs";
 
-export function createApp(db, env, { dev = false } = {}) {
+export function createApp(db, env, { dev = false, sendPush } = {}) {
   const app = express();
   const origin = new URL(env.APP_URL).origin;
   const secure = origin.startsWith("https:");
   const cookie = secure ? "__Host-softmeet" : "softmeet";
   const cookieOptions = { path: "/", httpOnly: true, sameSite: "lax", secure };
-  const meetings = meetingService(db, env);
+  const deviceCookie = cookie + "-device";
+  const push = pushService(db, env, sendPush);
+  const calendar = calendarService(db, env, push);
+  const meetings = meetingService(db, env, push);
   const timer = setInterval(meetings.cleanup, 5000);
   timer.unref();
   const proxy = env.TRUSTED_PROXIES?.trim();
@@ -87,7 +92,8 @@ export function createApp(db, env, { dev = false } = {}) {
         )
         .get(hash, Date.now());
       if (me) me.admin = !!me.admin;
-      res.locals = { hash, me };
+      const device = parse(req.headers.cookie || "")[deviceCookie];
+      res.locals = { hash, me, device: device ? digest(device) : "" };
       next();
     },
   );
@@ -99,6 +105,28 @@ export function createApp(db, env, { dev = false } = {}) {
     check(res.locals.me?.admin, 403);
     next();
   };
+  api.get("/push", auth, (_req, res) =>
+    res.json(push.settings(res.locals.device, res.locals.me.email)),
+  );
+  api.post("/push", auth, limit(40), (req, res) => {
+    const token = secret();
+    const device = res.locals.device || digest(token);
+    push.subscribe(device, res.locals.me.email, req.body);
+    if (!res.locals.device)
+      res.append(
+        "Set-Cookie",
+        serialize(deviceCookie, token, { ...cookieOptions, maxAge: 31536000 }),
+      );
+    res.json({});
+  });
+  api.delete("/push", auth, (_req, res) => {
+    push.forget(res.locals.device);
+    res.json({});
+  });
+  api.post("/push/test", auth, limit(5), async (_req, res) => {
+    await push.test(res.locals.device, res.locals.me.email);
+    res.json({});
+  });
   api.post("/login", limit(15, 60000), async (req, res) => {
     const email = address(req.body?.email);
     const row = db
@@ -121,6 +149,7 @@ export function createApp(db, env, { dev = false } = {}) {
         .changes,
       401,
     );
+    push.forget(res.locals.device, email);
     res
       .set(
         "Set-Cookie",
@@ -152,6 +181,7 @@ export function createApp(db, env, { dev = false } = {}) {
     res.json({});
   });
   api.post("/logout", (_req, res) => {
+    push.forget(res.locals.device);
     db.prepare("DELETE FROM sessions WHERE hash=?").run(res.locals.hash);
     res
       .set("Set-Cookie", serialize(cookie, "", { ...cookieOptions, maxAge: 0 }))
@@ -166,14 +196,24 @@ export function createApp(db, env, { dev = false } = {}) {
       .map((row) => ({ ...row, admin: !!row.admin }));
     const rooms = db
       .prepare(
-        "SELECT * FROM rooms WHERE expires=0 OR expires>? ORDER BY rowid DESC",
+        "SELECT rooms.*, EXISTS(SELECT 1 FROM events WHERE room=rooms.id AND start+minutes*60000>?) AS scheduled FROM rooms WHERE expires=0 OR expires>? ORDER BY rowid DESC",
       )
-      .all(Date.now())
+      .all(Date.now(), Date.now())
       .map(read)
       .filter((r) => visible(r, me))
       .map((r) => view(r, me));
-    res.json({ me, people, rooms });
+    res.json({ me, people, rooms, ...calendar.list(me) });
   });
+  api.get("/events/:id/ics", auth, (req, res) => {
+    const data = calendar.exportFile(res.locals.me, req.params.id);
+    res.attachment("softmeet.ics").type("text/calendar").send(data);
+  });
+  const calendarLimit = limit(30);
+  for (const method of ["post", "delete"]) {
+    api[method]("/events", auth, calendarLimit, (req, res) => {
+      res.json(calendar.change(res.locals.me, req.body, method === "delete"));
+    });
+  }
   api.post("/users", auth, admin, async (req, res) => {
     const email = address(req.body.email);
     const name = text(req.body.name);
@@ -203,6 +243,13 @@ export function createApp(db, env, { dev = false } = {}) {
   api.delete("/rooms/:id", auth, (req, res) => {
     const room = roomById(db, req.params.id);
     check(room.organizer === res.locals.me.email, 403);
+    check(
+      !db
+        .prepare("SELECT 1 FROM events WHERE room=? AND start+minutes*60000>?")
+        .get(room.id, Date.now()),
+      409,
+      "Annulla prima gli incontri in calendario",
+    );
     db.prepare("DELETE FROM rooms WHERE id=?").run(room.id);
     res.json({});
   });
@@ -212,7 +259,7 @@ export function createApp(db, env, { dev = false } = {}) {
     (req, res, next) =>
       req.body?.action === "request" ? requestLimit(req, res, next) : next(),
     async (req, res) => {
-      res.json(await meetings.handle(res.locals.me, req.body));
+      res.json(await meetings.handle(res.locals.me, req.body, res.locals.hash));
     },
   );
   api.use((_req, res) =>
@@ -230,5 +277,12 @@ export function createApp(db, env, { dev = false } = {}) {
             : err.message,
     });
   });
-  return { app, close: () => clearInterval(timer) };
+  return {
+    app,
+    close: () => {
+      clearInterval(timer);
+      calendar.close();
+      push.close();
+    },
+  };
 }

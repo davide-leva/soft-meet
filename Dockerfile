@@ -26,7 +26,7 @@ WORKDIR /app
 COPY --from=livekit /livekit-server /usr/local/bin/livekit-server
 COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /app/frontend/dist ./frontend/dist
-COPY server/index.mjs server/server.mjs server/db.mjs server/rooms.mjs server/meeting.mjs server/local-rtc.mjs ./server/
+COPY server/index.mjs server/server.mjs server/db.mjs server/rooms.mjs server/meeting.mjs server/calendar.mjs server/push.mjs server/local-rtc.mjs ./server/
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080 7880 7881 7882/udp

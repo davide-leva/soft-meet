@@ -11,6 +11,7 @@ services:
     tmpfs: ["/tmp"]
     environment:
       APP_URL: ${APP_URL:?URL pubblico HTTPS richiesto}
+      PUSH_CONTACT: ${PUSH_CONTACT:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:?Email admin richiesta}
       ADMIN_NAME: ${ADMIN_NAME:-Amministratore}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

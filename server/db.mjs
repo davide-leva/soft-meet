@@ -1,6 +1,15 @@
+import { DateTime } from "luxon";
 import { DatabaseSync } from "node:sqlite";
 import { argon2, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
+
+export function nextMidnight() {
+  return DateTime.now()
+    .setZone("Europe/Rome")
+    .plus({ days: 1 })
+    .startOf("day")
+    .toMillis();
+}
 
 export function newRoomId(db) {
   const exists = db.prepare("SELECT 1 FROM rooms WHERE id=?");
@@ -79,7 +88,7 @@ export async function openDB(file, env) {
     CREATE TABLE IF NOT EXISTS rooms(
       id TEXT PRIMARY KEY, name TEXT NOT NULL, icon INTEGER NOT NULL, public INTEGER NOT NULL,
       organizer TEXT NOT NULL REFERENCES users(email), expires INTEGER NOT NULL,
-      recipients TEXT, channel TEXT UNIQUE NOT NULL, version INTEGER NOT NULL DEFAULT 1
+      daily INTEGER NOT NULL DEFAULT 0, recipients TEXT, channel TEXT UNIQUE NOT NULL, version INTEGER NOT NULL DEFAULT 1
     ) STRICT;
     CREATE TABLE IF NOT EXISTS requests(
       hash TEXT PRIMARY KEY, requestId TEXT UNIQUE NOT NULL, room TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -99,6 +108,41 @@ export async function openDB(file, env) {
   `);
   transaction(db, () => {
     db.exec("PRAGMA defer_foreign_keys=ON");
+    const columns = db.prepare("PRAGMA table_info(events)").all();
+    const legacy =
+      columns.length && !columns.some((c) => c.name === "organizer");
+    if (legacy) db.exec("ALTER TABLE events RENAME TO legacy_events");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS events(
+        id TEXT PRIMARY KEY, organizer TEXT NOT NULL REFERENCES users(email),
+        room TEXT UNIQUE REFERENCES rooms(id) ON DELETE SET NULL, icon INTEGER NOT NULL,
+        title TEXT NOT NULL, start INTEGER NOT NULL, local TEXT NOT NULL, minutes INTEGER NOT NULL,
+        zone TEXT NOT NULL, guests TEXT NOT NULL, version INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS event_start ON events(start) WHERE room IS NULL;
+    `);
+    if (legacy)
+      db.exec(`
+      INSERT INTO events(id,organizer,icon,title,start,local,minutes,zone,guests,version)
+      SELECT e.id,r.organizer,r.icon,e.title,e.start,e.local,e.minutes,e.zone,
+        (SELECT json_group_array(u.email) FROM users u JOIN json_each(e.guests) g ON u.email=g.value),
+        e.version FROM legacy_events e JOIN rooms r ON r.id=e.room;
+      DROP TABLE legacy_events;
+      DROP TABLE IF EXISTS mail;
+    `);
+    if (
+      !db
+        .prepare("PRAGMA table_info(rooms)")
+        .all()
+        .some((c) => c.name === "daily")
+    ) {
+      db.exec("ALTER TABLE rooms ADD COLUMN daily INTEGER NOT NULL DEFAULT 0");
+      // The former zero expiry also identified rooms created by the calendar.
+      db.prepare(
+        `UPDATE rooms SET daily=1,expires=? WHERE expires=0
+        AND NOT EXISTS (SELECT 1 FROM events WHERE events.room=rooms.id)`,
+      ).run(nextMidnight());
+    }
     const rooms = db
       .prepare("SELECT id FROM rooms WHERE length(id) != 7")
       .all();

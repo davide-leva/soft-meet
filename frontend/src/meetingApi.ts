@@ -18,7 +18,10 @@ export async function request<T = void>(
 export function api(action: string, id: string, params: object = {}) {
   return request<{
     pending: { requestId: string; name: string }[];
+    moderatorKey?: string;
+    muted?: number;
     ticket: string;
+    meetingId: string;
     status: string;
     url: string;
     token: string;

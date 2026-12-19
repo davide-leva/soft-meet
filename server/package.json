@@ -7,10 +7,12 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "livekit-server-sdk": "^2.21.0",
+    "cookie": "^1.0.2",
     "express": "^5.2.1",
-    "helmet": "^8.1.0",
     "express-rate-limit": "^8.2.1",
-    "cookie": "^1.0.2"
+    "helmet": "^8.1.0",
+    "livekit-server-sdk": "^2.21.0",
+    "luxon": "^3.7.2",
+    "web-push": "^4.0.0"
   }
 }

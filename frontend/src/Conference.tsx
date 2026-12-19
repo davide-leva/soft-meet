@@ -1,11 +1,22 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { Button, Card, Input } from "@avel/ui";
+import { Attachment, useAttachments } from "./Attachments";
+import { api } from "./meetingApi";
+import {
+  Button,
+  Card,
+  Input,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@avel/ui";
 import {
   Check,
   Copy,
@@ -17,6 +28,7 @@ import {
   PhoneOff,
   Send,
   Users,
+  UserMinus,
   Video,
   VideoOff,
   X,
@@ -26,7 +38,9 @@ import {
   LayoutGrid,
   PanelsTopLeft,
 } from "lucide-react";
-import { Track } from "livekit-client";
+import { backgroundAlert } from "./PushSettings";
+import Preferences, { playNotification } from "./preferences";
+import { Track, RoomEvent, type Participant } from "livekit-client";
 import {
   ConnectionStateToast,
   MediaDeviceMenu,
@@ -43,7 +57,49 @@ import {
 } from "@livekit/components-react";
 import Brand from "./Brand";
 import { initials, link, type Room } from "./data";
+import { screenLayout } from "./screenLayout";
 import "./conference.css";
+
+const hues = [219, 158, 280, 28, 340, 189, 84, 5];
+type Colors = Map<string, number>;
+
+function useParticipantColors(
+  participants: ReturnType<typeof useParticipants>,
+) {
+  const previous = useRef<Colors>(new Map());
+  const colors: Colors = new Map();
+  const usage = hues.map(() => 0);
+  const people = [...participants].sort(
+    (a, b) =>
+      (a.joinedAt?.getTime() ?? 0) - (b.joinedAt?.getTime() ?? 0) ||
+      a.identity.localeCompare(b.identity),
+  );
+  // Preserve existing colors first. Reassign only duplicates if a color frees up.
+  for (const { identity } of people) {
+    const index = previous.current.get(identity);
+    if (index !== undefined && !usage[index]) {
+      colors.set(identity, index);
+      usage[index]++;
+    }
+  }
+  for (const { identity } of people) {
+    if (colors.has(identity)) continue;
+    const min = Math.min(...usage);
+    const old = previous.current.get(identity);
+    const index =
+      old !== undefined && usage[old] === min ? old : usage.indexOf(min);
+    colors.set(identity, index);
+    usage[index]++;
+  }
+  useLayoutEffect(() => {
+    previous.current = colors;
+  });
+  return colors;
+}
+
+function tone(colors: Colors, identity: string) {
+  return { "--tone": hues[colors.get(identity) ?? 0] } as CSSProperties;
+}
 
 function TileContent() {
   const ref = useTrackRefContext();
@@ -53,7 +109,7 @@ function TileContent() {
   return (
     <>
       {ref.publication && <VideoTrack />}
-      <div className="portrait" data-tone={name.charCodeAt(0) % 4}>
+      <div className="portrait">
         <span>{initials(name)}</span>
       </div>
       <div className="nameplate">
@@ -156,23 +212,119 @@ function Gallery({
   );
 }
 
-function Stage({ gallery }: { gallery: boolean }) {
+function ScreenGallery({
+  children,
+  feeds,
+  render,
+}: {
+  children: ReactNode;
+  feeds: Feed[];
+  render: (feed: Feed) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setSize({ width, height });
+    });
+    observer.observe(element);
+    // Intrinsic video size changes when a shared window rotates or is resized.
+    function measure() {
+      const next: Record<string, number> = {};
+      for (const video of element.querySelectorAll("video")) {
+        const sid = video.closest<HTMLElement>("[data-share]")?.dataset.share;
+        if (sid && video.videoWidth && video.videoHeight)
+          next[sid] = video.videoWidth / video.videoHeight;
+      }
+      setRatios(next);
+    }
+    element.addEventListener("resize", measure, true);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("resize", measure, true);
+    };
+  }, []);
+  const aspects = feeds.map(({ publication }) => {
+    const d = publication?.dimensions;
+    return (
+      ratios[publication!.trackSid] ||
+      (d?.width && d.height ? d.width / d.height : 16 / 9)
+    );
+  });
+  const { tiles, bottom, strip } = screenLayout(
+    aspects,
+    size.width,
+    size.height,
+  );
+  return (
+    <div
+      ref={box}
+      className={"feed-layout presenting" + (bottom ? " below" : "")}
+      style={{ "--strip": strip + "px" } as CSSProperties}
+    >
+      <div className="gallery screens">
+        {feeds.map((feed, i) => {
+          const rect = tiles[i];
+          const sid = feed.publication!.trackSid;
+          return (
+            <div
+              className="screen-slot"
+              key={sid}
+              data-share={sid}
+              style={
+                rect && {
+                  left: rect.x,
+                  top: rect.y,
+                  width: rect.width,
+                  height: rect.height,
+                }
+              }
+            >
+              {render(feed)}
+            </div>
+          );
+        })}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Stage({ gallery, colors }: { gallery: boolean; colors: Colors }) {
   const tracks = useTracks([
     { source: Track.Source.Camera, withPlaceholder: true },
     { source: Track.Source.ScreenShare, withPlaceholder: false },
   ]);
   const [pinned, setPinned] = useState<string>();
-
-  const share = tracks.find((t) => t.source === Track.Source.ScreenShare);
-  const shareId = share?.publication?.trackSid;
+  const arrival = useRef<string[]>([]);
+  const shares = tracks.filter(
+    (t) => t.source === Track.Source.ScreenShare && t.publication,
+  );
+  const ids = shares.map((t) => t.publication!.trackSid);
+  const order = [
+    ...arrival.current.filter((id) => ids.includes(id)),
+    ...ids.filter((id) => !arrival.current.includes(id)),
+  ];
+  useLayoutEffect(() => {
+    arrival.current = order;
+  });
+  shares.sort(
+    (a, b) =>
+      order.indexOf(a.publication!.trackSid) -
+      order.indexOf(b.publication!.trackSid),
+  );
+  const sharing = shares.length > 0;
   useEffect(() => {
     setPinned(undefined);
-  }, [gallery, shareId]);
+  }, [gallery, sharing]);
   const pin = tracks.find((t) => feedKey(t) === pinned);
   useEffect(() => {
     if (pinned && (!pin || tracks.length < 2)) setPinned(undefined);
   }, [pin, pinned, tracks.length]);
-  const focus = pin || (!gallery ? share : undefined);
+  const automaticScreens = !gallery && !pin && sharing;
   const ordered = [...tracks].sort(
     (a, b) =>
       Number(a.participant.isLocal) - Number(b.participant.isLocal) ||
@@ -182,33 +334,39 @@ function Stage({ gallery }: { gallery: boolean }) {
   const cameraOn = (t: Feed) =>
     t.source === Track.Source.ScreenShare || t.participant.isCameraEnabled;
   const active = ordered.filter(cameraOn);
-  const pair =
-    !gallery &&
-    !focus &&
-    !share &&
-    ordered.length === 2 &&
-    cameraOn(ordered[0]);
+  const automaticCameras = !gallery && !pin && !sharing;
+  const pair = automaticCameras && ordered.length === 2 && cameraOn(ordered[0]);
   const compact =
-    !gallery &&
-    !focus &&
+    automaticCameras &&
     !pair &&
     active.length > 0 &&
     active.length < ordered.length;
-  const primary = focus
-    ? [focus]
-    : pair
-      ? [ordered[0]]
-      : compact
-        ? active
-        : ordered;
-  const rest = ordered.filter((t) => !primary.includes(t));
+  const primary = pin
+    ? [pin]
+    : automaticScreens
+      ? shares.slice(0, 4)
+      : pair
+        ? [ordered[0]]
+        : compact
+          ? active
+          : ordered;
+  const rest = automaticScreens
+    ? [
+        ...shares.slice(4),
+        ...ordered.filter((t) => t.source === Track.Source.Camera),
+      ]
+    : ordered.filter((t) => !primary.includes(t));
   function render(feed: Feed) {
     const selected = pin === feed;
     const label = selected
       ? "Ripristina vista"
       : "Ingrandisci " + (feed.participant.name || "ospite");
     return (
-      <ParticipantTile key={feedKey(feed)} trackRef={feed}>
+      <ParticipantTile
+        key={feedKey(feed)}
+        trackRef={feed}
+        style={tone(colors, feed.participant.identity)}
+      >
         <TileContent />
         {tracks.length > 1 && (
           <button
@@ -225,26 +383,33 @@ function Stage({ gallery }: { gallery: boolean }) {
       </ParticipantTile>
     );
   }
+  const strip = !pin && rest.length > 0 && (
+    <div
+      className="filmstrip"
+      style={{ "--feeds": rest.length } as CSSProperties}
+    >
+      {rest.map(render)}
+    </div>
+  );
   return (
     <div className="stage">
-      <div
-        className={
-          "feed-layout" +
-          (pin ? " expanded" : "") +
-          (pair ? " pair" : "") +
-          (compact ? " compact" : "")
-        }
-      >
-        <Gallery feeds={primary} render={render} />
-        {!pin && rest.length > 0 && (
-          <div
-            className="filmstrip"
-            style={{ "--feeds": rest.length } as CSSProperties}
-          >
-            {rest.map(render)}
-          </div>
-        )}
-      </div>
+      {automaticScreens ? (
+        <ScreenGallery feeds={primary} render={render}>
+          {strip}
+        </ScreenGallery>
+      ) : (
+        <div
+          className={
+            "feed-layout" +
+            (pin ? " expanded" : "") +
+            (pair ? " pair" : "") +
+            (compact ? " compact" : "")
+          }
+        >
+          <Gallery feeds={primary} render={render} />
+          {strip}
+        </div>
+      )}
     </div>
   );
 }
@@ -326,29 +491,294 @@ function MediaButton({
   );
 }
 
+function EndMeeting({
+  id,
+  moderatorKey,
+}: {
+  id: string;
+  moderatorKey: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function end() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("end", id, { moderatorKey });
+      if (result.status === "closing")
+        setError(
+          "Chiusura in corso. SoftMeet riproverà automaticamente a disconnettere i partecipanti.",
+        );
+    } catch {
+      setError("Impossibile terminare la riunione. Riprova.");
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button
+        className="end-meeting"
+        variant="danger"
+        onClick={() => setOpen(true)}
+      >
+        <PhoneOff />
+        Termina per tutti
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!busy) setOpen(value);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>Terminare la riunione per tutti?</DialogTitle>
+          <DialogDescription>
+            Tutti i partecipanti verranno disconnessi e le richieste in attesa
+            saranno chiuse. La stanza resterà disponibile con lo stesso link.
+          </DialogDescription>
+          {error && <p role="alert">{error}</p>}
+          <div className="actions">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              Annulla
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              disabled={busy}
+              onClick={end}
+            >
+              Termina per tutti
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function Participants({
+  room,
+  moderatorKey,
+  participants,
+  colors,
+}: {
+  room: Room;
+  moderatorKey?: string;
+  participants: Participant[];
+  colors: Colors;
+}) {
+  const [target, setTarget] = useState<Participant>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  async function moderate(
+    action: "mute" | "muteAll" | "kick",
+    person?: Participant,
+  ) {
+    if (busy || !moderatorKey) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api(action, room.id, {
+        moderatorKey,
+        target: person?.identity,
+      });
+      setNotice(
+        action === "kick"
+          ? (person?.name || "Partecipante") + " è stato rimosso."
+          : result.muted
+            ? result.muted === 1
+              ? "Microfono silenziato."
+              : result.muted + " microfoni silenziati."
+            : "I microfoni erano già spenti.",
+      );
+      setTarget(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Operazione non riuscita.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel-list">
+      {moderatorKey && (
+        <Button
+          className="mute-all"
+          variant="secondary"
+          disabled={
+            busy ||
+            !participants.some((p) => !p.isLocal && p.isMicrophoneEnabled)
+          }
+          onClick={() => moderate("muteAll")}
+        >
+          <MicOff />
+          Silenzia tutti gli altri
+        </Button>
+      )}
+      {notice && <small aria-live="polite">{notice}</small>}
+      {!target && error && <small role="alert">{error}</small>}
+      {participants.map((p) => {
+        const name = p.name || "Ospite";
+        const owner = p.identity.startsWith("owner:");
+        const guest = p.identity.startsWith("guest:");
+        const canModerate = !!moderatorKey && !p.isLocal;
+        return (
+          <div
+            key={p.identity}
+            className="person"
+            style={tone(colors, p.identity)}
+          >
+            <b>{initials(name)}</b>
+            <div className="person-name">
+              {name}
+              {p.isLocal ? " (tu)" : ""}
+              <small>{owner ? "Creatore" : guest ? "Ospite" : "Co-host"}</small>
+            </div>
+            {p.isCameraEnabled ? (
+              <Video aria-label="Webcam accesa" />
+            ) : (
+              <VideoOff aria-label="Webcam spenta" />
+            )}
+            {canModerate && p.isMicrophoneEnabled ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                title={"Silenzia " + name}
+                aria-label={"Silenzia " + name}
+                disabled={busy}
+                onClick={() => moderate("mute", p)}
+              >
+                <Mic />
+              </Button>
+            ) : p.isMicrophoneEnabled ? (
+              <Mic aria-label="Microfono acceso" />
+            ) : (
+              <MicOff aria-label="Microfono spento" />
+            )}
+            {canModerate && !owner && (
+              <Button
+                className="kick"
+                variant="ghost"
+                size="sm"
+                title={"Espelli " + name}
+                aria-label={"Espelli " + name}
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  setNotice("");
+                  setTarget(p);
+                }}
+              >
+                <UserMinus />
+              </Button>
+            )}
+          </div>
+        );
+      })}
+      {moderatorKey && <EndMeeting id={room.id} moderatorKey={moderatorKey} />}
+      <Dialog
+        open={!!target}
+        onOpenChange={(open) => {
+          if (!open && !busy) {
+            setTarget(undefined);
+            setError("");
+          }
+        }}
+      >
+        {target && (
+          <DialogContent>
+            <DialogTitle>Espelli {target.name || "ospite"}?</DialogTitle>
+            <DialogDescription>
+              {target.identity.startsWith("guest:")
+                ? "Per rientrare, l’ospite dovrà richiedere nuovamente l’accesso e ottenere l’approvazione di un co-host."
+                : "Questo utente interno potrà rientrare subito se è ancora autorizzato. Il suo account resterà attivo."}
+            </DialogDescription>
+            {error && <p role="alert">{error}</p>}
+            <div className="actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setTarget(undefined)}
+              >
+                Annulla
+              </Button>
+              <Button
+                variant="danger"
+                loading={busy}
+                onClick={() => moderate("kick", target)}
+              >
+                Espelli
+              </Button>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </div>
+  );
+}
+
 export default function Conference({
+  moderatorKey,
   room,
   children,
 }: {
   room: Room;
+  moderatorKey?: string;
   children?: ReactNode;
 }) {
   const rtc = useRoomContext();
+  useEffect(() => {
+    const join = () => playNotification("enter");
+    const leave = () => playNotification("leave");
+    rtc.on(RoomEvent.ParticipantConnected, join);
+    rtc.on(RoomEvent.ParticipantDisconnected, leave);
+    return () => {
+      rtc.off(RoomEvent.ParticipantConnected, join);
+      rtc.off(RoomEvent.ParticipantDisconnected, leave);
+    };
+  }, [rtc]);
   const participants = useParticipants();
+  const colors = useParticipantColors(participants);
   const [panel, setPanel] = useState<"people" | "chat" | null>(null);
   const [gallery, setGallery] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const { chatMessages, send, isSending } = useChat();
+  const lastChat = useRef<string>(undefined);
+  useEffect(() => {
+    const last = chatMessages.at(-1);
+    if (last && last.id !== lastChat.current) {
+      lastChat.current = last.id;
+      if (moderatorKey && !last.from?.isLocal)
+        void backgroundAlert("chat", room.id);
+    }
+  }, [chatMessages, moderatorKey, room.id]);
+  useEffect(() => {
+    const open = (event: MessageEvent) => {
+      if (event.data === "open-chat") setPanel("chat");
+    };
+    navigator.serviceWorker?.addEventListener("message", open);
+    return () => navigator.serviceWorker?.removeEventListener("message", open);
+  }, []);
+  const { files, picker } = useAttachments();
+  const messages = [...chatMessages, ...files].sort(
+    (a, b) => a.timestamp - b.timestamp,
+  );
   const [message, setMessage] = useState("");
   const [read, setRead] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (panel === "chat") {
-      setRead(chatMessages.length);
+      setRead(messages.length);
       if (log.current) log.current.scrollTop = log.current.scrollHeight;
     }
-  }, [panel, chatMessages.length]);
+  }, [panel, messages.length]);
   useEffect(() => {
     if (!copied && !error) return;
     const timeout = setTimeout(() => {
@@ -375,6 +805,7 @@ export default function Conference({
             {room.public ? "Stanza pubblica" : "Stanza interna"} · {room.id}
           </span>
         </div>
+        <Preferences inCall internal={!!moderatorKey} />
         <Button
           variant="ghost"
           className="layout-switch"
@@ -397,7 +828,7 @@ export default function Conference({
       </div>
       {children}
       <div className="call-body">
-        <Stage gallery={gallery} />
+        <Stage gallery={gallery} colors={colors} />
         {panel && (
           <Card
             className="call-panel"
@@ -420,32 +851,29 @@ export default function Conference({
               </Button>
             </div>
             {panel === "people" ? (
-              <div className="panel-list">
-                {participants.map((p) => (
-                  <div key={p.identity} className="person">
-                    <b>{initials(p.name || "Ospite")}</b>
-                    <span>
-                      {p.name || "Ospite"}
-                      {p.isLocal ? " (tu)" : ""}
-                    </span>
-                    {p.isMicrophoneEnabled ? <Mic /> : <MicOff />}
-                    {p.isCameraEnabled ? <Video /> : <VideoOff />}
-                  </div>
-                ))}
-              </div>
+              <Participants
+                room={room}
+                moderatorKey={moderatorKey}
+                participants={participants}
+                colors={colors}
+              />
             ) : (
               <>
                 <div className="panel-list" role="log" ref={log}>
-                  {!chatMessages.length && (
+                  {!messages.length && (
                     <div className="empty-chat">
                       <MessageSquare />
                       Nessun messaggio
                     </div>
                   )}
-                  {chatMessages.map((m) => (
+                  {messages.map((m) => (
                     <div className="chat-line" key={m.id}>
                       <strong>
-                        {m.from?.isLocal ? "Tu" : m.from?.name || "Ospite"}
+                        {"author" in m
+                          ? m.author
+                          : m.from?.isLocal
+                            ? "Tu"
+                            : m.from?.name || "Ospite"}
                       </strong>
                       <time>
                         {new Date(m.timestamp).toLocaleTimeString("it", {
@@ -453,7 +881,11 @@ export default function Conference({
                           minute: "2-digit",
                         })}
                       </time>
-                      <p>{m.message}</p>
+                      {"author" in m ? (
+                        <Attachment file={m} />
+                      ) : (
+                        <p>{m.message}</p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -469,6 +901,7 @@ export default function Conference({
                     }
                   }}
                 >
+                  {picker}
                   <Input
                     aria-label="Messaggio"
                     value={message}
@@ -528,7 +961,7 @@ export default function Conference({
             onClick={() => setPanel(panel === "chat" ? null : "chat")}
           >
             <MessageSquare />
-            {chatMessages.length > read && <i>{chatMessages.length - read}</i>}
+            {messages.length > read && <i>{messages.length - read}</i>}
           </Button>
         </div>
       </div>

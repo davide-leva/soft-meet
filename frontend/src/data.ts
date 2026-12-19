@@ -24,6 +24,8 @@ export type Room = {
   icon: number;
   public: boolean;
   organizer?: string;
+  scheduled?: number;
+  daily?: boolean;
   restricted?: boolean;
   denied?: boolean;
   version?: number;
