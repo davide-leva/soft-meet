@@ -705,3 +705,47 @@ label {
 .push-settings [role="alert"] {
   color: var(--avel-danger);
 }
+
+.server-choice {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px 16px;
+  background: radial-gradient(
+    ellipse at top,
+    var(--avel-primary-subtle),
+    transparent 75%
+  );
+}
+.server-choice .avel-card {
+  width: min(460px, 100%);
+  padding: clamp(22px, 5vw, 40px);
+}
+.server-choice .brand {
+  margin-bottom: 32px;
+}
+.server-choice h1 {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+}
+.server-form {
+  min-width: 0;
+}
+.server-form [role="alert"] {
+  color: var(--avel-danger, #c33b35);
+  font-size: 14px;
+}
+.server-form input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--avel-border);
+  border-radius: var(--avel-radius-md);
+  background: var(--avel-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+}
+.server-form input:focus {
+  outline: 2px solid var(--avel-focus);
+}

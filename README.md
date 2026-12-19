@@ -7,7 +7,8 @@ SoftMeet è un’app per riunioni interne e pubbliche. L’immagine Docker conti
 - `frontend/` contiene React, TypeScript, @avel/ui, LiveKit Components e i test Playwright.
 - `server/` contiene le API Express, il database SQLite, l’emissione dei token LiveKit e i test Node.
 - `Dockerfile` costruisce l’immagine di runtime. `compose.yaml` configura una singola istanza con volume persistente. `compose.dev.yaml` avvia il solo LiveKit per lo sviluppo.
-- `.github/workflows/image.yml` verifica il progetto e produce un archivio Docker per Linux amd64.
+- `.github/workflows/image.yml` verifica il progetto e pubblica il container per Linux AMD64 e ARM64.
+- `.github/workflows/android.yml` compila e pubblica l’APK universale di SoftMeet.
 
 ## Sviluppo locale
 
@@ -23,6 +24,26 @@ npm run dev
 Aprire [localhost:5174](http://localhost:5174) e scegliere **Accedi**. Usare `ADMIN_EMAIL` e `ADMIN_PASSWORD` del file locale `.env`. Lo script di setup genera credenziali casuali e non sovrascrive un file già presente. Saltare il setup se la configurazione esiste già. Il database di sviluppo è `data/softmeet.sqlite`. I profili e le stanze del vecchio prototipo in localStorage non vengono importati automaticamente. I relativi link non identificano stanze server.
 
 Se cambia l’indirizzo dell’interfaccia di rete su Windows, fermare il dev server, eseguire `npm run setup -- --refresh-rtc`, riapplicare Compose di sviluppo e riavviare il dev server. Per Firefox il relay UDP locale su 7882 accetta pacchetti solo dall’indirizzo del computer. In produzione il relay è disattivato.
+
+## Android con Capacitor
+
+Al primo avvio inserire il dominio o l’indirizzo HTTPS del proprio server SoftMeet, con l’eventuale porta. L’app verifica la risposta di `/api/state` prima di salvare la scelta sul dispositivo. In **Preferenze → Server SoftMeet** è possibile cambiare server o tornare alla scelta iniziale. La modifica è disponibile fuori dalle riunioni. Per chiudere una sessione usare **Esci** prima di cambiare server.
+
+L’APK include il frontend React compilato. La WebView usa l’origine HTTPS scelta per le API, i cookie e i link alle riunioni. Non serve ricompilare l’app per passare a un altro server.
+
+Con JDK 21, Android SDK Platform 37.0, Build Tools 36 e un dispositivo Android 8 o successivo con debug USB autorizzato, dalla radice eseguire:
+
+```sh
+npm ci
+npm run android:debug -w frontend
+adb devices -l
+adb install -r frontend/android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n app.softmeet.android/.MainActivity
+```
+
+Per presentare, entrare in una riunione e scegliere **Schermo**. Android chiede il consenso a ogni avvio della cattura. Il servizio in primo piano usa MediaProjection e invia il video alla WebView tramite una connessione WebRTC locale senza server STUN o TURN. La WebView pubblica la traccia sulla stessa identità LiveKit della chiamata. Il microfono resta indipendente e l’audio delle altre app è escluso. Usare **Interrompi** o il controllo di sistema per fermare la cattura.
+
+Per la verifica con due dispositivi controllare che il numero di partecipanti resti invariato, che il video remoto si aggiorni anche cambiando app e che il riquadro sparisca dopo lo stop. Verificare anche l’annullamento del consenso. L’APK di debug è destinato allo sviluppo e non va distribuito come versione firmata di produzione.
 
 ## Distribuzione con proxy esterno
 
@@ -128,3 +149,15 @@ docker load -i softmeet.tar.gz
 ```
 
 Il frontend usa `vendor/avel-ui-0.4.0.tgz` per installare `@avel/ui` anche in CI e Docker senza accesso al registro interno. L’archivio contiene la libreria compilata e va condiviso solo con chi è autorizzato a riceverla. Per aggiornarla, sostituire l’archivio, aggiornare il percorso in `frontend/package.json` e rigenerare `package-lock.json` con `npm install --package-lock-only` dalla radice.
+
+### APK Android su GitHub
+
+Il workflow **SoftMeet Android** usa gli stessi eventi del container. Nelle pull request verifica la build di debug senza pubblicare file. Per le altre esecuzioni conserva `SoftMeet.apk` e `SoftMeet.apk.sha256` negli allegati di Actions per 14 giorni. Dal ramo predefinito e dai tag `v*` produce una release firmata e pubblica entrambi i file su GHCR in un pacchetto separato, con lo SHA completo e con `latest` o il tag di versione. Il pacchetto contiene solo i due file. Per estrarli con Docker Buildx:
+
+```sh
+echo 'FROM ghcr.io/davide-leva/soft-meet-android:latest' | docker buildx build --pull --output type=local,dest=./android-download -
+cd android-download
+sha256sum -c SoftMeet.apk.sha256
+```
+
+Per aggiornare un’installazione Android occorre conservare la stessa firma. Il workflow legge i secret Actions `ANDROID_KEYSTORE_BASE64` (PKCS12 codificato in Base64, alias `softmeet`) e `ANDROID_KEYSTORE_PASSWORD`. Conservare una copia di sicurezza privata della chiave e della password. La versione di debug locale usa una firma diversa. Per passare alla versione distribuita occorre disinstallare prima quella di debug, perdendo le impostazioni locali.

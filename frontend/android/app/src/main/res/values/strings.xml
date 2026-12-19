@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SoftMeet</string>
+    <string name="title_activity_main">SoftMeet</string>
+    <string name="package_name">app.softmeet.android</string>
+    <string name="custom_url_scheme">app.softmeet.android</string>
+</resources>

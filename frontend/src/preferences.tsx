@@ -1,3 +1,4 @@
+import { canSelectServer, ServerForm } from "./ServerChoice";
 import PushSettings, { InstallApp } from "./PushSettings";
 import { useState } from "react";
 import {
@@ -96,7 +97,7 @@ export default function Preferences({
         <DialogContent>
           <DialogTitle>Preferenze</DialogTitle>
           <DialogDescription>
-            Le impostazioni vengono salvate in questo browser.
+            Le impostazioni vengono salvate su questo dispositivo.
           </DialogDescription>
           <div className="fields">
             <SelectField
@@ -133,6 +134,7 @@ export default function Preferences({
               Suoni per ingressi, uscite e richieste di ammissione. L’audio
               della conversazione resta invariato.
             </small>
+            {canSelectServer && !inCall && <ServerForm />}
             {internal && open && <PushSettings />}
             {!inCall && <InstallApp />}
             <Button onClick={() => setOpen(false)}>Fine</Button>

@@ -1,10 +1,11 @@
+import { Capacitor } from "@capacitor/core";
 import { useEffect, useState } from "react";
 import { Button } from "@avel/ui";
 import { BellRing, Download, Send } from "lucide-react";
 import { request } from "./meetingApi";
 
 const worker =
-  "serviceWorker" in navigator
+  !Capacitor.isNativePlatform() && "serviceWorker" in navigator
     ? navigator.serviceWorker
         .register("/sw.js")
         .then(() => navigator.serviceWorker.ready)
@@ -28,6 +29,7 @@ const defaults: Options = {
   chat: true,
 };
 const supported =
+  !Capacitor.isNativePlatform() &&
   "Notification" in window &&
   "PushManager" in window &&
   "serviceWorker" in navigator;

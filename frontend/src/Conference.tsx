@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import AndroidShare, { androidShare } from "./AndroidShare";
 import ImageShare from "./ImageShare";
 import { Attachment, useAttachments } from "./Attachments";
 import { api } from "./meetingApi";
@@ -932,7 +933,9 @@ export default function Conference({
         <div className="call-tools">
           <MediaButton source={Track.Source.Microphone} fail={setError} />
           <MediaButton source={Track.Source.Camera} fail={setError} />
-          {typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
+          {androidShare ? (
+            <AndroidShare fail={setError} />
+          ) : typeof navigator.mediaDevices?.getDisplayMedia === "function" ? (
             <MediaButton source={Track.Source.ScreenShare} fail={setError} />
           ) : (
             <ImageShare fail={setError} />

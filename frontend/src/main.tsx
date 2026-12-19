@@ -1,3 +1,4 @@
+import ServerChoice, { needsServer } from "./ServerChoice";
 import PeoplePicker from "./PeoplePicker";
 import { unsubscribeBrowser } from "./PushSettings";
 import Preferences, { startAudio, read, save } from "./preferences";
@@ -987,4 +988,6 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  needsServer ? <ServerChoice /> : <App />,
+);
